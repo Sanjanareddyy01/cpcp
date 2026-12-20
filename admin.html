@@ -3743,7 +3743,7 @@ function dayKeyOf(iso){
   var i=d.getDay();                        /* 0 Sun .. 6 Sat */
   return (i>=1&&i<=5) ? DAYS[i-1] : null;
 }
-/* 'future' keeps the cab out of Ride Day entirely. */
+/* 'future' cabs are listed under Scheduled on Ride Day; they have no ride events yet. */
 function tripBucket(startISO, endISO){
   if(!startISO) return 'future';           /* no confirmed start: still an allotment */
   var today=isoToday();
@@ -3753,7 +3753,6 @@ function tripBucket(startISO, endISO){
 }
 
 var SOS = [];
-var SOS_RESOLVED = {};
 function sosFor(tripId){ return SOS.filter(function(s){ return s.trip===tripId && s.state==='open'; }); }
 
 /* ---- rebooking: next week ---- */
@@ -5570,6 +5569,11 @@ function SCRride(){
     ct(null,'warn','var(--red-wash)','var(--red)',SOS.filter(function(s){return s.state==='open';}).length,'SOS','unresolved')+
     '</div>';
   today.forEach(function(t){ h+=tripRow(t); });
+  var upcoming=TRIPS.filter(function(t){return t.day==='upcoming';});
+  if(upcoming.length){
+    h+='<div class="sechd">Scheduled</div>';
+    upcoming.forEach(function(t){ h+=tripRow(t); });
+  }
   var past=TRIPS.filter(function(t){return t.day==='past';});
   if(past.length){
     h+='<div class="sechd">Earlier</div>';
@@ -5780,7 +5784,7 @@ function rideDetail(t){
   });
   h+='</tbody></table></div></div>';
   h+='<div class="note2">The codes above are '+
-    esc(t.day==='today' ? (t.dayKey?t.dayKey+'\u2019s':'today\u2019s') : 'that week\u2019s')+
+    esc(t.day==='today' ? (t.dayKey?t.dayKey+'\u2019s':'today\u2019s') : (t.day==='upcoming' ? 'the opening day\u2019s' : 'that week\u2019s'))+
     ' set, derived for this cab, this rider and this day. They are wiped on Saturday and next '+
     'week is written into the same cells, so a code can never be read back after the ride it belonged to.</div>';
   return h;
@@ -8336,7 +8340,6 @@ document.addEventListener('click',function(ev){
         cabType: s8.cabType || (sCrew ? sCrew.veh : ''),
         otpMorning: s8.otpMorning || '',
         otpEvening: s8.otpEvening || '',
-        trackUrl: s8.trackUrl || '',
         startDate: s8.start,
         endDate: s8.end
       }).then(function(r){
@@ -8584,7 +8587,6 @@ document.addEventListener('click',function(ev){
         cabType: s7.cabType || (crew7?crew7.veh:''),
         otpMorning: s7.otpMorning,
         otpEvening: s7.otpEvening,
-        trackUrl: s7.trackUrl || '',
         startDate: s7.start, endDate: s7.end
       }).then(function(r){
         if(r && r.ok){
@@ -8682,7 +8684,6 @@ document.addEventListener('click',function(ev){
   if(d.sosdone){
     var sx=SOS.filter(function(z){return z.id===d.sosdone;})[0];
     if(sx){ sx.state='resolved'; sx.closedAt='just now'; }
-    SOS_RESOLVED[d.sosdone] = true;
     say('<b>'+d.sosdone+' marked resolved.</b> It stays on the record and drops off Today.');
     paint(); return; }
   if(d.sosnew){
@@ -9512,7 +9513,8 @@ SCRpool = function(){
      useful occasionally, not something owed on every pool. Standing there counting
      unapproved pools made an optional step look like a debt. The Approve button
      stays on each pool card for when it is actually wanted. */
-  h = srvPlanCard() + srvProposedCards() + h;
+  /* these two are defined in a later script block, so the very first paint can run before they exist */
+  h = (typeof srvPlanCard==='function' ? srvPlanCard() : '') + (typeof srvProposedCards==='function' ? srvProposedCards() : '') + h;
   return shell(h, head('pool','Pooling Centre',
     'Match riders into the best pools using the scoring system. A pool is one leg — login and logout '+
     'are matched separately — and it is full only when every seat is taken on every weekday.',
@@ -15185,7 +15187,6 @@ function syncLiveSheetData(){
   DRIVERS.length = 0;
   VEHS.length = 0;
   TRIPS.length = 0;
-  SOS.length = 0;
   REG.length = 0;
   FLEETNOTES.length = 0;
 
@@ -15482,11 +15483,11 @@ function syncLiveSheetData(){
       var startISO = isoOf(start), endISO = isoOf(end);
       var bucket = tripBucket(startISO, endISO);
 
-      if(matchedCab && bucket !== 'future'){
+      if(matchedCab){   /* a scheduled cab whose week has not started is still a cab on Ride Day */
         var todayISO = isoToday();
         /* The weekday the codes are read for: today while the week is running,
            otherwise the last working day of the week it belonged to. */
-        var dayKey = (bucket === 'today') ? dayKeyOf(todayISO) : DAYS[DAYS.length - 1];
+        var dayKey = (bucket === 'today') ? dayKeyOf(todayISO) : (bucket === 'future' ? DAYS[0] : DAYS[DAYS.length - 1]);
 
         /* This cab's riders, and only the events belonging to them. While the
            week is running only today's events count - yesterday's check-in must
@@ -15495,6 +15496,7 @@ function syncLiveSheetData(){
         (matchedCab.pay || []).forEach(function(mp){ if(mp.cus) onCab[String(mp.cus)] = true; });
         var rideEvs = (d.rideEvents || []).filter(function(ev){
           if(!onCab[String(ev['Ref'])]) return false;
+          if(bucket === 'future') return false;      /* nothing can have happened on a cab that has not started */
           return bucket !== 'today' || isoOf(ev['Timestamp']) === todayISO;
         });
         var lastEvent = function(ref, kind){
@@ -15570,12 +15572,12 @@ function syncLiveSheetData(){
         TRIPS.push({
           id: 'TRIP-' + cabId,
           cab: cabId,
-          day: (bucket === 'today') ? 'today' : 'past',
+          day: (bucket === 'today') ? 'today' : (bucket === 'future' ? 'upcoming' : 'past'),
           dayKey: dayKey,
-          date: (bucket === 'today') ? todayISO : (endISO || startISO || ''),
+          date: (bucket === 'today') ? todayISO : (bucket === 'future' ? (startISO || '') : (endISO || startISO || '')),
           start: startISO,
           end: endISO,
-          st: (bucket !== 'today') ? 'done' : (allOff ? 'done' : (anyIn ? 'running' : 'scheduled')),
+          st: (bucket === 'future') ? 'scheduled' : ((bucket !== 'today') ? 'done' : (allOff ? 'done' : (anyIn ? 'running' : 'scheduled'))),
           drv: drvName,
           drvPhone: drvPhone,
           veh: cabType,
@@ -15587,27 +15589,12 @@ function syncLiveSheetData(){
           /* No tracking feed exists yet, so this carries no position rather than a
              stale-looking one. stale() needs ageMin > 5, so an empty feed never
              raises a false "tracking has gone quiet". */
-          track: { url: String(s['TrackURL'] || ''), where: '', at: '', ageMin: 0, kmh: 0, next: '', eta: '', done: 0, left: 0 },
+          track: { url: '', where: '', at: '', ageMin: 0, kmh: 0, next: '', eta: '', done: 0, left: 0 },
           stops: stops,
           ev: rideEvs.map(function(ev){
             return { at: clockOf(ev['Timestamp']), w: ev['Name'] + ' (' + ev['Event'] + ')', s: 'rider link' };
           }),
           riders: riders
-        });
-
-        /* Pull live SOS events logged by riders (fn=rideEvent&event=sos) into Ride Day alerts. */
-        rideEvs.forEach(function(ev){
-          if(String(ev['Event'] || '').toLowerCase() !== 'sos') return;
-          var sid = String(ev['EventID'] || ('SOS-' + cabId + '-' + String(ev['Ref'] || '') + '-' + String(ev['Timestamp'] || '')));
-          SOS.push({
-            id: sid,
-            trip: 'TRIP-' + cabId,
-            cus: String(ev['Ref'] || ''),
-            at: clockOf(ev['Timestamp']) || String(ev['Timestamp'] || ''),
-            where: matchedCab.route || 'Reported from rider link',
-            state: SOS_RESOLVED[sid] ? 'resolved' : 'open',
-            sent: 'logged in RideEvents'
-          });
         });
       }
     });
