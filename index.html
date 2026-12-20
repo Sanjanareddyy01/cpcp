@@ -5731,7 +5731,51 @@ var qrcode = function() {
            '?text=' + encodeURIComponent(text);
   }
 
+  /* The pickup run, drawn from the rider's own pool: planned stops with times, where the cab is now, and how far
+     it is from this rider. Everything comes from riderStatus (cab.plan and allotment.live). Other riders are
+     never named, only the area they get in at. */
+  function planTrackerHtml(plan, lv, al){
+    var tm = function(t){ return esc(String(t||'').replace(/\s?[AP]M$/i,'')); };
+    var fresh = !!(lv && lv.fresh);
+    var next = (fresh && plan.nextIndex != null) ? plan.nextIndex : -1;
+    var bar;
+    if(fresh && plan.stopsAway != null){
+      var main = plan.passed ? 'Your cab has passed your stop'
+               : plan.stopsAway === 1 ? 'Your stop is next'
+               : 'Your cab is ' + plan.stopsAway + ' stops away';
+      var sub = plan.passed ? 'Call your driver if you missed it.'
+              : (lv.minutesAway != null ? 'About ' + lv.minutesAway + ' minutes to ' + esc((plan.stops[plan.mineIndex]||{}).area || 'your stop')
+                                        : 'Heading to ' + esc(plan.nextStop));
+      bar = '<div class="eta"><div><b>' + main + '</b><span style="display:block;margin-top:2px">' + sub + '</span></div>' +
+            '<span style="font-size:11px;font-weight:700;letter-spacing:.04em">LIVE</span></div>';
+    } else if(lv && !fresh){
+      var mins = Math.max(1, Math.round((lv.ageSec||0)/60));
+      bar = '<div class="eta" style="background:#F7F8FA;border:1px solid var(--line);border-left:3px solid var(--ink-3);color:var(--ink)">' +
+            '<div><b>Live location paused</b><span style="display:block;margin-top:2px;color:var(--ink-3)">Last seen ' + mins + ' min ago. The times below are planned.</span></div>' +
+            '<span style="font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.04em">STALE</span></div>';
+    } else {
+      bar = '<div class="eta" style="background:#F7F8FA;border:1px solid var(--line);border-left:3px solid var(--ink-3);color:var(--ink)">' +
+            '<div><b>Planned pickup times</b><span style="display:block;margin-top:2px;color:var(--ink-3)">Live position appears here once your driver is on the way.</span></div>' +
+            '<span style="font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.04em">PLAN</span></div>';
+    }
+    var rows = plan.stops.map(function(sp, i){
+      var cls = 'stp2' + (sp.mine ? ' you' : '');
+      if(next >= 0){
+        if(i === next - 1) cls += ' now';
+        else if(i < next - 1) cls += ' done';
+      }
+      return '<div class="' + cls + '"><span class="dot"></span><div class="nm2">' + esc(sp.area) +
+             '<span class="who">' + (sp.mine ? 'You get in here' : 'Another rider gets in') + '</span></div>' +
+             '<span class="tm2">' + tm(sp.time) + '</span></div>';
+    }).join('');
+    var d = plan.destination || {};
+    rows += '<div class="stp2"><span class="dot"></span><div class="nm2">' + esc(d.name || 'Destination') +
+            '<span class="who">Everybody gets off</span></div><span class="tm2">' + tm(d.time) + '</span></div>';
+    return bar + '<div class="stops">' + rows + '</div>';
+  }
+
   function trackerHtml(st, rc, al){
+    if(rc && rc.plan && rc.plan.stops && rc.plan.stops.length) return planTrackerHtml(rc.plan, al && al.live, al);
     /* There is no GPS in this system. What "Track my cab" opens is the link the
        driver shared, saved against the cab by the office. With no link there is
        nothing to open, and the rider is told that rather than shown a map that
