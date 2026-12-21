@@ -3743,7 +3743,7 @@ function dayKeyOf(iso){
   var i=d.getDay();                        /* 0 Sun .. 6 Sat */
   return (i>=1&&i<=5) ? DAYS[i-1] : null;
 }
-/* 'future' cabs are listed under Scheduled on Ride Day; they have no ride events yet. */
+/* 'future' keeps the cab out of Ride Day entirely. */
 function tripBucket(startISO, endISO){
   if(!startISO) return 'future';           /* no confirmed start: still an allotment */
   var today=isoToday();
@@ -4592,9 +4592,9 @@ function poolCard(p,e){
        '<button class="bt" data-swap="'+p.id+'">'+ic('swap')+'Swap</button>'+
        '<button class="bt" data-gmaps="'+p.id+'">'+ic('map')+'Open in Google Maps</button>'+
        '<span class="sp"></span>'+
-       (g.full && e.feasible
-         ? '<button class="bt pri" data-hand="'+p.id+'">Hand to New Cabs</button>'
-         : '<button class="bt" disabled title="A pool is handed over only when it is full">Hand to New Cabs</button>');
+       (p.riders.length
+         ? '<button class="bt pri" data-handflow="'+p.id+'">Hand to New Cabs</button>'
+         : '<button class="bt" disabled title="Nobody is in this pool yet">Hand to New Cabs</button>');
   }
   h+='</div></div>';
   return h;
@@ -5064,7 +5064,9 @@ function cabCard(c){
     '<span class="sp"></span>'+
     (ok ? '<button class="bt pri" data-allot="'+c.id+'|'+(c.leg||'')+'|'+
             (((c.pay||[])[0]||{}).cus||'')+'">Send for allotment</button>'
-        : '<button class="bt" disabled title="Every rider has to be verified first">Send for allotment</button>')+
+        : '<button class="bt pri" data-allot="'+c.id+'|'+(c.leg||'')+'|'+
+            (((c.pay||[])[0]||{}).cus||'')+'" title="Some riders are not verified yet — warning will be shown">'+
+            'Send for allotment ('+(c.pay.length-done)+' unpaid)</button>')+
     '</div></div>';
   return h;
 }
@@ -5159,14 +5161,13 @@ function pf(k,t){ return '<button class="'+(S.payFilter===k?'on':'')+'" data-pay
 /* ============================ ALLOTMENT (1B) ============================ */
 function SCRallot(){
   var step=S.allotStep||'crew';
-  var ready=CABS.filter(function(c){ return allPaid(c); });
+  var ready=CABS.slice();
   var h='<div class="steps">'+
     stepBtn('crew','1','Driver and vehicle')+stepBtn('otp','2','Codes')+stepBtn('date','3','Start date')+
     '</div>';
 
   if(!ready.length) return shell(
-    '<div class="empty"><b>Nothing to allot</b>A cab appears here once every rider on it has paid. '+
-    'Verify payments in New Cabs first.</div>',
+    '<div class="empty"><b>Nothing to allot</b>Send a cab from New Cabs first.</div>',
     head('key','Allotment','Driver and vehicle, then codes, then the start date — in that order.'));
 
   if(step==='crew') h+=allotCrew(ready);
@@ -5396,7 +5397,7 @@ function allotDate(ready){
 
 /* ========================= SCHEDULED CABS (1B) ========================= */
 function SCRsched(){
-  var rows=SCHED.filter(function(s){ var c=cab(s.cab); return c&&allPaid(c)&&s.dateOk; });
+  var rows=SCHED.filter(function(s){ var c=cab(s.cab); return c&&s.dateOk; });
   var need=rows.filter(function(s){ return !crewOf(s); });
   var isLive = typeof liveOn === 'function' && liveOn();
   var h = '';
@@ -5569,11 +5570,6 @@ function SCRride(){
     ct(null,'warn','var(--red-wash)','var(--red)',SOS.filter(function(s){return s.state==='open';}).length,'SOS','unresolved')+
     '</div>';
   today.forEach(function(t){ h+=tripRow(t); });
-  var upcoming=TRIPS.filter(function(t){return t.day==='upcoming';});
-  if(upcoming.length){
-    h+='<div class="sechd">Scheduled</div>';
-    upcoming.forEach(function(t){ h+=tripRow(t); });
-  }
   var past=TRIPS.filter(function(t){return t.day==='past';});
   if(past.length){
     h+='<div class="sechd">Earlier</div>';
@@ -5784,7 +5780,7 @@ function rideDetail(t){
   });
   h+='</tbody></table></div></div>';
   h+='<div class="note2">The codes above are '+
-    esc(t.day==='today' ? (t.dayKey?t.dayKey+'\u2019s':'today\u2019s') : (t.day==='upcoming' ? 'the opening day\u2019s' : 'that week\u2019s'))+
+    esc(t.day==='today' ? (t.dayKey?t.dayKey+'\u2019s':'today\u2019s') : 'that week\u2019s')+
     ' set, derived for this cab, this rider and this day. They are wiped on Saturday and next '+
     'week is written into the same cells, so a code can never be read back after the ride it belonged to.</div>';
   return h;
@@ -8873,7 +8869,11 @@ document.addEventListener('click',function(ev){
        way the payment controls do. */
     var aq = String(d.allot).split('|');
     var ac = payCabOf(aq[0], aq[2] || '', aq[1] || '');
-    if(ac && allPaid(ac)){
+    if(ac){
+      if(!allPaid(ac)){
+        var leftPay = (ac.pay||[]).filter(function(x){ return x.st !== 'verified'; }).length;
+        say('<b>Sent to Allotment with ' + leftPay + ' unpaid rider(s).</b> Verify their payments before the trip runs.');
+      }
       if(typeof SCHED !== 'undefined'){
         var exSched = SCHED.find(function(s){ return s.cab === ac.id; });
         if(!exSched){
@@ -9513,8 +9513,7 @@ SCRpool = function(){
      useful occasionally, not something owed on every pool. Standing there counting
      unapproved pools made an optional step look like a debt. The Approve button
      stays on each pool card for when it is actually wanted. */
-  /* these two are defined in a later script block, so the very first paint can run before they exist */
-  h = (typeof srvPlanCard==='function' ? srvPlanCard() : '') + (typeof srvProposedCards==='function' ? srvProposedCards() : '') + h;
+  h = srvPlanCard() + srvProposedCards() + h;
   return shell(h, head('pool','Pooling Centre',
     'Match riders into the best pools using the scoring system. A pool is one leg — login and logout '+
     'are matched separately — and it is full only when every seat is taken on every weekday.',
@@ -9752,11 +9751,12 @@ function cardFoot(p,e,st,ps){
            : '<button class="bt" data-approve="'+esc(p.id)+'" title="Tells the riders their cab is confirmed, before it is sent to a cab">Tell the riders it is confirmed</button>')
        : '')+
      '<span class="sp"></span>'+
-     (g.full
-       ? '<button class="bt '+(e.feasible?'pri':'danger')+'" data-handflow="'+p.id+'">'+ic('cab')+
-         (e.feasible?'Send to New Cabs →':'Send it anyway, over the limit →')+'</button>'
-       : '<button class="bt" disabled title="A pool goes to New Cabs only when every seat is taken every weekday">'+
-         'Send to New Cabs</button>');
+     (p.riders.length
+       ? '<button class="bt '+(g.full&&e.feasible?'pri':'danger')+'" data-handflow="'+p.id+'">'+ic('cab')+
+         (g.full
+           ? (e.feasible?'Send to New Cabs →':'Send it anyway, over the limit →')
+           : 'Send to New Cabs ('+g.filled+'/'+g.cells+' seat-days) →')+'</button>'
+       : '<button class="bt" disabled title="Nobody is in this pool yet">Send to New Cabs</button>');
   /* Warnings are things the admin should see and may still proceed past, so they show
      whether or not the pool is otherwise fine. */
   (e.warnings||[]).forEach(function(w){
@@ -9768,8 +9768,8 @@ function cardFoot(p,e,st,ps){
         ? 'Scores '+e.score+'/100 and breaks '+e.reasons.length+' limit'+(e.reasons.length>1?'s':'')+
           ': '+e.reasons[0]+' The score is still worked out so you can tell a near miss from a '+
           'nonsense, and you can send it anyway if you know something the coordinates do not.'
-        : 'Short on '+listWords(gapDays(g))+'. A weekday with an empty seat is an empty cab that day, so the '+
-          'cab waits until the week is covered.')+'</span></div>';
+        : 'Short on '+listWords(gapDays(g))+'. You can still send it: the riders in it are asked to pay now, '+
+          'and the cab will run with an empty seat on those days unless somebody fills them first.')+'</span></div>';
   }
   return h+'</div>';
 }
@@ -10200,7 +10200,7 @@ function addFlow(f,p){
       :'Still short on '+listWords(gapDays(e2.grid))+'.'));
   h+='</div><div class="ffoot"><span class="sp"></span>'+
     '<button class="bt" data-close="1">Done</button>'+
-    (e2.grid.full&&e2.feasible&&p.state!=='handed'
+    (p.riders.length&&p.state!=='handed'
       ?'<button class="bt pri" data-handflow="'+p.id+'">Send to New Cabs →</button>':'')+'</div>';
   return h;
 }
@@ -10308,7 +10308,7 @@ function swapFlow(f,p){
     esc(cus(f.out).nm)+' went back on the board and can be pooled again from the Pooling Centre. '+
     (e3.grid.full?'The week is covered.':'Still short on '+listWords(gapDays(e3.grid))+'.'));
   h+='</div><div class="ffoot"><span class="sp"></span><button class="bt" data-close="1">Done</button>'+
-    (e3.grid.full&&e3.feasible&&p.state!=='handed'
+    (p.riders.length&&p.state!=='handed'
       ?'<button class="bt pri" data-handflow="'+p.id+'">Send to New Cabs →</button>':'')+'</div>';
   return h;
 }
@@ -10419,6 +10419,13 @@ function handFlow(f,p){
         ' an unresolved second leg.</b> '+unr.map(function(u){ return esc(u.c.nm)+' — '+esc(u.chain.short); }).join('; ')+
         '. They can still be asked to pay for this leg, but you will owe them a second cab. Offer them the '+
         'three choices first unless you are sure.</div></div>';
+    }
+    if(!e.grid.full){
+      var emptyCells=e.grid.cells-e.grid.filled;
+      h+='<div class="why warn">'+ic('warn')+'<div><b>This pool is not full.</b> '+emptyCells+
+        ' seat-day'+(emptyCells===1?' is':'s are')+' still empty ('+esc(listWords(gapDays(e.grid)))+
+        '). You can send it anyway: the riders in it are asked to pay now, and on those days the cab '+
+        'runs with an empty seat unless it is filled first.</div></div>';
     }
     h+='<div class="sechd">Who gets told, and what they are told</div>'+
       '<p class="psub" style="margin:-4px 0 10px">Nothing is sent by the panel. Each rider gets a WhatsApp '+
@@ -11008,7 +11015,16 @@ document.addEventListener('click',function(ev){
         f.step='sending'; f.err='';
         say('<b>Handing '+p.id+' over…</b> Waiting for the spreadsheet to accept it.');
         paint();
-        sheetGet('handoverPool', { poolId: p.id, cabId: nid })
+        (grid(p).full
+          ? sheetGet('handoverPool', { poolId: p.id, cabId: nid })
+          : sheetGet('handoverCab', {
+              cabId: nid, poolId: p.id, leg: p.leg, seater: p.seater, time: p.at,
+              route: (p.leg==='login' ? p.area+' → '+p.dest : p.venue+' → '+p.dest),
+              venue: p.dest, price: p.price||0,
+              riders: JSON.stringify(p.riders.map(function(r){
+                return { cus: r.cus, seat: '', st: 'none', utr: '' };
+              }))
+            }))
           .then(function(res){
             if(res && res.ok){
               snapshot('sending '+p.id+' to New Cabs');
@@ -15483,11 +15499,11 @@ function syncLiveSheetData(){
       var startISO = isoOf(start), endISO = isoOf(end);
       var bucket = tripBucket(startISO, endISO);
 
-      if(matchedCab){   /* a scheduled cab whose week has not started is still a cab on Ride Day */
+      if(matchedCab && bucket !== 'future'){
         var todayISO = isoToday();
         /* The weekday the codes are read for: today while the week is running,
            otherwise the last working day of the week it belonged to. */
-        var dayKey = (bucket === 'today') ? dayKeyOf(todayISO) : (bucket === 'future' ? DAYS[0] : DAYS[DAYS.length - 1]);
+        var dayKey = (bucket === 'today') ? dayKeyOf(todayISO) : DAYS[DAYS.length - 1];
 
         /* This cab's riders, and only the events belonging to them. While the
            week is running only today's events count - yesterday's check-in must
@@ -15496,7 +15512,6 @@ function syncLiveSheetData(){
         (matchedCab.pay || []).forEach(function(mp){ if(mp.cus) onCab[String(mp.cus)] = true; });
         var rideEvs = (d.rideEvents || []).filter(function(ev){
           if(!onCab[String(ev['Ref'])]) return false;
-          if(bucket === 'future') return false;      /* nothing can have happened on a cab that has not started */
           return bucket !== 'today' || isoOf(ev['Timestamp']) === todayISO;
         });
         var lastEvent = function(ref, kind){
@@ -15572,12 +15587,12 @@ function syncLiveSheetData(){
         TRIPS.push({
           id: 'TRIP-' + cabId,
           cab: cabId,
-          day: (bucket === 'today') ? 'today' : (bucket === 'future' ? 'upcoming' : 'past'),
+          day: (bucket === 'today') ? 'today' : 'past',
           dayKey: dayKey,
-          date: (bucket === 'today') ? todayISO : (bucket === 'future' ? (startISO || '') : (endISO || startISO || '')),
+          date: (bucket === 'today') ? todayISO : (endISO || startISO || ''),
           start: startISO,
           end: endISO,
-          st: (bucket === 'future') ? 'scheduled' : ((bucket !== 'today') ? 'done' : (allOff ? 'done' : (anyIn ? 'running' : 'scheduled'))),
+          st: (bucket !== 'today') ? 'done' : (allOff ? 'done' : (anyIn ? 'running' : 'scheduled')),
           drv: drvName,
           drvPhone: drvPhone,
           veh: cabType,
@@ -15740,6 +15755,42 @@ function reconcileLegPools(){
   });
 }
 
+/* ---------------------------------------------------------------
+   AUTO-POOLING
+
+   The backend brings every registration into a pool and rearranges the pools
+   nobody has confirmed whenever that raises their score. A five-minute trigger
+   does it on its own; this asks for it when the panel loads or is refreshed, so
+   a registration made a minute ago is already pooled when you look.
+   --------------------------------------------------------------- */
+var AUTOPOOL = { at: 0, busy: false, last: null };
+function autoPoolSummary(r){
+  var bits=[];
+  var made=(r.created||[]).reduce(function(n,c){ return n+(c.riders||[]).length; },0);
+  if(made) bits.push(made+' registration'+(made===1?'':'s')+' put into pools');
+  (r.moves||[]).forEach(function(m){
+    bits.push(m.kind==='swap'
+      ? esc(m.rider)+' swapped in for '+esc(m.swappedOut)+' in '+esc(m.to)+' ('+esc(m.scoreBefore.to)+' → '+esc(m.scoreAfter.to)+')'
+      : esc(m.rider)+' moved into '+esc(m.to)+' ('+esc(m.scoreBefore.to)+' → '+esc(m.scoreAfter.to)+')'+
+        (m.closedPool?', '+esc(m.closedPool)+' closed':''));
+  });
+  return bits.join('; ');
+}
+function runAutoPool(force){
+  if(typeof liveOn!=='function' || !liveOn() || AUTOPOOL.busy) return Promise.resolve();
+  if(!force && Date.now()-AUTOPOOL.at < 4*60*1000) return Promise.resolve();
+  AUTOPOOL.busy=true; AUTOPOOL.at=Date.now();
+  return sheetGet('autoPool',{}).then(function(r){
+    AUTOPOOL.busy=false; AUTOPOOL.last=r;
+    if(r && r.ok){
+      var s=autoPoolSummary(r);
+      if(s){ say('<b>Pooling ran by itself.</b> '+s+'.'); return pullSheet(true); }
+    } else if(r && r.error){
+      say('<b>Automatic pooling could not run.</b> '+esc(r.error));
+    }
+  }).catch(function(){ AUTOPOOL.busy=false; });
+}
+
 function pullSheet(quiet){
   if(!LIVE.url){ LIVE.err = 'No address set.'; return Promise.resolve(); }
   if(!quiet){
@@ -15780,6 +15831,7 @@ function pullSheet(quiet){
         'Drawing the screen failed: ' + ((e && e.message) || String(e)) + '.';
       try { if(typeof paint === 'function') paint(); } catch(e2){}
     }
+    try { runAutoPool(false); } catch(e3){}
   }).catch(function(err){
     LIVE.busy = false;
     if(!LIVE.data){
@@ -16614,7 +16666,7 @@ function poolApprovalCard(){
        '<b>'+esc(p.id)+'</b><span>'+esc(p.leg)+' · '+esc(p.at)+' · '+esc(seater)+' seater</span>'+
        '<span style="'+(full?'color:#1a7a3c':'color:#9a6400')+'">'+esc(seats)+' of '+esc(seater)+' seats taken</span>'+
        (heads!==seats?'<span style="opacity:.75">'+esc(heads)+' riders sharing them across the week</span>':'')+
-       (!full?'<span style="color:#B42323">handover will refuse this until every seat is taken</span>':'')+
+       (!full?'<span style="color:#9a6400">partial pool — can still be sent to New Cabs</span>':'')+
        (full?'':'<span style="opacity:.75">approving a partial pool is allowed — the riders in it will be told it is confirmed</span>')+
        '<button class="bt sm" data-approve="'+esc(p.id)+'">Approve this pool</button>'+
        '</div>';
@@ -16826,7 +16878,8 @@ function srvGroupDetail(g, gi){
         '<span style="opacity:.8">'+esc(got)+' of '+esc(max)+'</span></div>';
     };
     h+='<div style="font-size:12px;font-weight:600;margin:10px 0 4px">Score '+esc(g.score)+' / 100</div>'+
-       bar(sp.dist,50,'Distance')+bar(sp.cover,30,'Week coverage')+bar(sp.round,20,'Round trip')+
+       '<div style="font-size:11.5px;opacity:.85;margin-bottom:4px">Pickup timing: <b>'+esc(g.time||'—')+'</b> (exact match gate)</div>'+
+       bar(sp.dist,50,'Area / Distance')+bar(sp.cover,30,'Days covered')+bar(sp.round,20,'One-way / Two-way')+
        (g.detourFactor!=null?'<div style="font-size:11px;opacity:.75">The cab runs '+esc(g.detourFactor)+'x the longest single rider\'s own journey. 1.0 is as good as it gets; 2.0 scores nothing.</div>':'')+
        ((g.scoreNotes||[]).length?'<div style="font-size:11px;opacity:.8;margin-top:3px">'+g.scoreNotes.map(esc).join(' · ')+'</div>':'');
   }
@@ -16914,7 +16967,7 @@ document.addEventListener('click',function(ev){
 
   if(b.hasAttribute('data-srvplan')){
     S.srv={busy:true}; paint();
-    sheetGet('poolPlan',{}).then(function(j){ S.srv=(j&&j.ok)?{plan:j}:{err:(j&&j.error)||'No answer from the backend'}; paint(); })
+    runAutoPool(true).then(function(){ return sheetGet('poolPlan',{}); }).then(function(j){ S.srv=(j&&j.ok)?{plan:j}:{err:(j&&j.error)||'No answer from the backend'}; paint(); })
       .catch(function(e){ S.srv={err:'Could not reach the backend: '+(e&&e.message||e)}; paint(); });
     return;
   }
