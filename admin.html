@@ -789,8 +789,9 @@ table.t.tight th,table.t.tight td{padding:7px 9px;font-size:12px}
   color:var(--ink-3);text-align:center;padding:3px 0}
 .carrow{display:grid;gap:7px}
 .carrow.front{grid-template-columns:1fr 1fr}
+.carrow.mid{grid-template-columns:1fr 1fr 1fr;margin-top:7px}
 .carrow.back{grid-template-columns:1fr 1fr 1fr;margin-top:7px}
-.carrow.back.three{grid-template-columns:1fr 1fr}
+.carrow.back.three,.carrow.back.six{grid-template-columns:1fr 1fr}
 .seat.drvs{background:var(--sunk);border-style:dashed;position:relative}
 .seat.drvs svg{width:15px;height:15px;fill:var(--ink-3);position:absolute;top:9px;right:10px}
 .callb{cursor:pointer}
@@ -2274,7 +2275,7 @@ var LIM = { home:8, office:5, extraMin:25, kmh:22 };
 
 /* ---- money. Per seat, per customer: days travelled x the per-day rate.
        A three-day rider pays for three days. ---- */
-var RATE = { 4:212, 3:260 };          /* the fallback, used only if no pair is priced */
+var RATE = { 6:175, 4:212, 3:260 };          /* the fallback, used only if no pair is priced */
 
 /* Which zone a stop belongs to. The zones and their radii live in Zones and Pricing,
    and that table is what the rider link reads the moment somebody registers. */
@@ -3911,8 +3912,8 @@ function areasIn(cityName){
                {l:'Days',t:'days',col:'Days',req:1}]},
       {id:'s5',on:true,nm:'5 · Price',head:'Choose your ride',
        sub:'Your week',btn:'Join the pool',mood:'excited',
-       line:'The 4 seater needs one more after you. The 3 seater needs two. Either way I will get you moving.',
-       fields:[{l:'Three or four seater',t:'choice',col:'Seater',req:1}]},
+       line:'The 4 seater needs one more after you. The 3 seater needs two. The 6 seater needs three. Either way I will get you moving.',
+       fields:[{l:'Three, four or six seater',t:'choice',col:'Seater',req:1}]},
       {id:'s6',on:true,nm:'6 · Pool filling up',head:'Your pool is filling up',
        sub:'',btn:'Invite a colleague',mood:'sing',
        line:'Two in, two to go. I am on it. While you wait, two quick things I still need.',
@@ -3956,6 +3957,9 @@ function areasIn(cityName){
       think:'One second, I am working on something for you.',
       sleepy:'Go sleep. I will keep an eye on the morning.'},
     seat:{'Front':'Front seat. Best view and all the leg room.',
+      'Mid left':'Middle row window, kerb side, so you step out away from the traffic.',
+      'Mid middle':'Middle of the middle row. Easy to chat, and you can see the road ahead.',
+      'Mid right':'Middle row window. Something to watch while the city wakes up.',
       'Back left':'Window, and it is the kerb side, so you step out away from the traffic.',
       'Back middle':'Middle seat, and here is the secret. You never have to get up when somebody else is getting out.',
       'Back right':'Window. Something to watch while the city wakes up.'},
@@ -3967,7 +3971,7 @@ function areasIn(cityName){
       'Leave office at':['17:30','18:00','18:30','19:00'],
       'Days offered':['Mon','Tue','Wed','Thu','Fri'],
       'When only one leg pools (screen 7)':['Start my mornings now','Move my evening to the 6:00 PM cab','Hold both until the evening fills'],
-      'Seater options':['4 seater','3 seater']},
+      'Seater options':['6 seater','4 seater','3 seater']},
     msgs:{
       invite:'Hi {name}, this is CommutePro. Your reference number is {ref}.\n\n'+
         'Open your link and tell us where you start, where you work and when. It takes two minutes.\n'+
@@ -4142,7 +4146,7 @@ function areasIn(cityName){
           return '<button data-pd="'+d[0]+'" aria-pressed="'+(PDIR===d[0])+'">'+d[1]+'</button>';}).join('')+
       '</div>'+
       '<div class="subtabs" style="border:0;padding-bottom:4px">'+
-        [['4','4 seater'],['3','3 seater']].map(function(t){
+        [['6','6 seater'],['4','4 seater'],['3','3 seater']].map(function(t){
           return '<button data-ps="'+t[0]+'" aria-pressed="'+(PSEAT===t[0])+'">'+t[1]+'</button>';}).join('')+
       '</div>';
     h+='<div class="pgrid"><table><thead><tr><th>Pickup ↓ &nbsp; Drop →</th>'+
@@ -4160,7 +4164,7 @@ function areasIn(cityName){
       'Dashed boxes above are the ones running on that default right now.</div>'+
       '<div class="fld" style="max-width:260px"><label>Default when a pair is blank</label>'+
       '<input value="'+DFLT[PSEAT]+'" data-pdf="'+PSEAT+'"><div class="hint">'+
-      'A '+PSEAT+' seater. Fewer seats means fewer people splitting the same cab, so the 3 seater costs more per head.</div></div>'+
+      'A '+PSEAT+' seater. More seats means more riders splitting the same cab — 6 seater is the lowest price per head (default ₹'+DFLT['6']+'), 3 seater the highest.</div></div>'+
       '<div class="note2"><b>Weekly price is this number times the rides.</b> Five days both ways is ten rides. '+
       'Nobody is charged for a day their cab does not run.</div>';
     return h+src('pricingTable_, pricingFor_, quote','Pricing');
@@ -5686,13 +5690,19 @@ function rideDetail(t){
     '<div class="card"><div class="cardp"><div class="ch">Tracking link (for the driver)</div>'+
       (k.url
         ? '<div class="linkbox"><span class="mono">'+esc(k.url)+'</span>'+
-          '<button class="bt sm" data-copy="'+esc(k.url)+'">Copy</button></div>'
-        : '<div class="why info">'+ic('info')+'<div>No tracking link yet. Nothing reports this '+
-          'cab\u2019s position, so call the driver rather than wait for a dot.</div></div>')+
-      '<div class="posn'+(st?' stale':'')+'">'+
-        '<span class="dotg '+(st?'warn':'ok')+'"></span>'+
-        '<div style="min-width:0"><b>'+(k.where?esc(k.where):'nothing yet')+'</b>'+
-        '<span>'+(k.at?'last updated '+esc(k.at)+' \u00b7 '+k.ageMin+' min ago':'no position')+'</span></div></div>'+
+          '<button class="bt sm" data-copy="'+esc(k.url)+'">Copy</button>'+
+          '<a class="bt sm pri" href="'+esc(k.url)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open \u2197</a></div>'
+        : '<div class="why info">'+ic('info')+'<div>No tracking link yet. Paste the driver\u2019s shared live link below (or in Scheduled Cabs).</div></div>')+
+      '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">'+
+        '<input id="trk_'+esc(t.cab)+'" type="url" style="flex:1;min-width:150px;padding:6px 8px;border:1px solid var(--line-2);border-radius:6px;font:inherit;font-size:12px" '+
+          'placeholder="Paste driver live link (https://...)" value="'+esc(k.url||'')+'">'+
+        '<button class="bt sm" data-settrack="'+esc(t.cab)+'">Save link</button>'+
+        (k.url?'<button class="bt sm" data-cleartrack="'+esc(t.cab)+'">Remove</button>':'')+
+      '</div>'+
+      '<div class="posn'+(st?' stale':'')+'" id="trkpos">'+
+        '<span class="dotg '+(st?'warn':(k.where?'ok':'off'))+'" style="'+(!k.where&&!st?'background:var(--ink-3)':'')+'"></span>'+
+        '<div style="min-width:0"><b>'+(k.where?esc(k.where):'No live GPS fix yet')+'</b>'+
+        '<span>'+(k.at?'last updated '+esc(k.at)+' \u00b7 '+k.ageMin+' min ago':(k.url?'External link saved \u2014 open it above for live view; GPS dot appears when driver pings':'No driver GPS ping yet'))+'</span></div></div>'+
       (st?'<div class="why warn" style="margin-top:10px">'+ic('warn')+'<div>This is '+k.ageMin+
         ' minutes old. The driver app stops reporting when it is minimised \u2014 call rather than '+
         'trust the dot.</div></div>':'')+
@@ -5807,7 +5817,9 @@ function progressList(t){
 }
 function seatGrid(t,c){
   var three = c && c.seater===3;
-  var back = three ? ['Back left','Back right'] : ['Back left','Back middle','Back right'];
+  var six = c && c.seater===6;
+  var mid = six ? ['Mid left','Mid middle','Mid right'] : [];
+  var back = (three||six) ? ['Back left','Back right'] : ['Back left','Back middle','Back right'];
   function cell(sn){
     var r=t.riders.filter(function(x){return x.seat===sn;})[0];
     var cu=r?cus(r.cus):null, stt=r?riderState(t,r):null;
@@ -5826,7 +5838,8 @@ function seatGrid(t,c){
         '<b>'+esc((crewOf(sched(t.cab))||{}).nm||'none')+'</b>'+
         '<span class="id">not bookable · right-hand side</span></div>'+
     '</div>'+
-    '<div class="carrow back'+(three?' three':'')+'">'+back.map(cell).join('')+'</div>'+
+    (mid.length?'<div class="carrow mid">'+mid.map(cell).join('')+'</div>':'')+
+    '<div class="carrow back'+(three?' three':six?' six':'')+'">'+back.map(cell).join('')+'</div>'+
     '<div class="carlbl">back of the cab</div></div>';
   return h;
 }
@@ -6434,10 +6447,10 @@ function mtMoney(){
       Math.round(PAYOUT.pairShare*100)+'% of the fare for an independent who brings his own vehicle</dd>'+
     '<dt>Profit</dt><dd><b>revenue minus what the cabs cost.</b> Not received minus cost \u2014 an unpaid '+
       'rider is a collection problem, not a smaller margin</dd>'+
-    '<dt>Day rate</dt><dd class="mono">'+money(RATE[4])+' four-seater \u00b7 '+money(RATE[3])+' three-seater</dd>'+
+    '<dt>Day rate</dt><dd class="mono">'+money(RATE[6])+' six-seater \u00b7 '+money(RATE[4])+' four-seater \u00b7 '+money(RATE[3])+' three-seater</dd>'+
     '</dl>'+
     '<div class="why '+(profit<0?'bad':'good')+'" style="margin-top:12px">'+ic(profit<0?'warn':'ok')+
-    '<div><b>Break-even: a four-seater needs '+breakEven(4)+' riders a day, a three-seater '+breakEven(3)+
+    '<div><b>Break-even: a six-seater needs '+breakEven(6)+' riders a day, a four-seater '+breakEven(4)+', a three-seater '+breakEven(3)+
     '.</b> At '+money(PAYOUT.driverDay)+' a day for a driver and '+money(RATE[4])+' a rider, a four-seater '+
     'carrying three people loses money every day it runs. '+
     (profit<0?'That is what the negative figure above is: cabs running below break-even.'
@@ -14041,7 +14054,9 @@ function mtLoyal(){
    driver is on the RIGHT and the bookable front seat is beside him. */
 function cabSeats(c,p){
   var three=c.seater===3;
-  var back=three?['Back left','Back right']:['Back left','Back middle','Back right'];
+  var six=c.seater===6;
+  var mid=six?['Mid left','Mid middle','Mid right']:[];
+  var back=(three||six)?['Back left','Back right']:['Back left','Back middle','Back right'];
   var crew=crewOf(sched(c.id)) || (c.crew?{nm:String(c.crew).split(' · ')[0]}:null);
   function cell(sn){
     var r=c.pay.filter(function(x){ return x.seat===sn; })[0];
@@ -14060,7 +14075,8 @@ function cabSeats(c,p){
       '<div class="seat drvs"><span class="sl">Driver</span>'+ic('drv')+
       '<b>'+esc(crew?crew.nm:'none')+'</b>'+
       '<span class="id">not bookable \u00b7 right-hand side</span></div></div>'+
-    '<div class="carrow back'+(three?' three':'')+'">'+back.map(cell).join('')+'</div>'+
+    (mid.length?'<div class="carrow mid">'+mid.map(cell).join('')+'</div>':'')+
+    '<div class="carrow back'+(three?' three':six?' six':'')+'">'+back.map(cell).join('')+'</div>'+
     '<div class="carlbl">back of the cab</div></div>';
 }
 
@@ -15530,10 +15546,11 @@ function syncLiveSheetData(){
         var dueMin = minsOf(promised);
 
         /* Seat 1..n as the car is actually sat in, so the seat map can place them. */
-        var backRow = (matchedCab.seater === 3)
-          ? ['Back left', 'Back right']
-          : ['Back left', 'Back middle', 'Back right'];
-        var seatNames = ['Front'].concat(backRow);
+        var seatNames = (matchedCab.seater === 3)
+          ? ['Front', 'Back left', 'Back right']
+          : (matchedCab.seater === 6)
+            ? ['Front', 'Mid left', 'Mid middle', 'Mid right', 'Back left', 'Back right']
+            : ['Front', 'Back left', 'Back middle', 'Back right'];
 
         var riders = (matchedCab.pay || []).map(function(p, si){
           var l = REGS.find(function(x){ return x.id === p.cus; });
@@ -15601,10 +15618,9 @@ function syncLiveSheetData(){
           otpMorning: otpM,
           otpEvening: otpE,
           route: matchedCab.route,
-          /* No tracking feed exists yet, so this carries no position rather than a
-             stale-looking one. stale() needs ageMin > 5, so an empty feed never
-             raises a false "tracking has gone quiet". */
-          track: { url: '', where: '', at: '', ageMin: 0, kmh: 0, next: '', eta: '', done: 0, left: 0 },
+          /* Carry the saved TrackURL from ScheduledCabs into Ride Day so both
+             panels show the exact same link. GPS fields are filled live by DRIVERLOC. */
+          track: { url: String(s['TrackURL'] || '').trim(), where: '', at: '', ageMin: 0, kmh: 0, next: '', eta: '', done: 0, left: 0 },
           stops: stops,
           ev: rideEvs.map(function(ev){
             return { at: clockOf(ev['Timestamp']), w: ev['Name'] + ' (' + ev['Event'] + ')', s: 'rider link' };
@@ -15715,7 +15731,14 @@ function syncLiveSheetData(){
     Object.keys(PRICE).forEach(function(k){ delete PRICE[k]; });
     d.pricing.forEach(function(p){
       var hz = p['Home zone'], oz = p['Office zone'];
-      var rowObj = { '3': Number(p['3 seater']), '4': Number(p['4 seater']), '6': Number(p['6 seater']) };
+      var p3 = Number(p['3 seater']) || 0;
+      var p4 = Number(p['4 seater']) || 0;
+      var p6Raw = Number(p['6 seater']) || 0;
+      /* Keep any real 6-seater price from the sheet untouched; only fill a sensible
+         default in memory when the sheet cell is blank/0 (₹200 standard, ~70% of 3-seater
+         for higher-fare corridors). */
+      var p6 = p6Raw > 0 ? p6Raw : (p3 > 350 ? Math.round((p3 * 0.70) / 10) * 10 : (p4 > 300 ? Math.round((p4 * 0.83) / 10) * 10 : (Number(DFLT['6']) || 200)));
+      var rowObj = { '3': p3, '4': p4, '6': p6 };
       PRICE['Login|' + hz + '|' + oz] = rowObj;
       PRICE['Logout|' + oz + '|' + hz] = rowObj;
       PRICE['Home · ' + hz + ' · ' + oz] = rowObj;
@@ -16470,24 +16493,49 @@ document.addEventListener('input', function(ev){
 }, false);
 
 document.addEventListener('change', function(ev){
+  if(ev.target && ev.target.dataset && ev.target.dataset.pdf){
+    var defSeat = String(ev.target.dataset.pdf);
+    var defVal = Number(ev.target.value);
+    if(defVal > 0 && Math.floor(defVal) === defVal){
+      DFLT[defSeat] = defVal;
+      say('<b>Default ' + esc(defSeat) + ' seater price set to ₹' + defVal + '</b>');
+      safeRepaint();
+    }
+    return;
+  }
   if(ev.target && ev.target.dataset && ev.target.dataset.pz){
     var pzKey = ev.target.dataset.pz;
-    var parts = pzKey.split(' · ');
+    var parts = pzKey.indexOf('|') >= 0 ? pzKey.split('|') : pzKey.split(' · ');
     if(parts.length >= 3){
-      var homeZ = parts[1], offZ = parts[2];
+      var isLogout = String(parts[0]).trim().toLowerCase() === 'logout';
+      var homeZ = (isLogout ? parts[2] : parts[1]).trim();
+      var offZ = (isLogout ? parts[1] : parts[2]).trim();
       var prVal = Number(ev.target.value);
-      if(prVal > 0 && typeof liveOn === 'function' && liveOn()){
-        sheetGet('setPrice', { homeZone: homeZ, officeZone: offZ, seater: Number(PSEAT), price: prVal }).then(function(res){
-          if(res && res.ok){
-            say('<b>Price updated for ' + esc(homeZ) + ' → ' + esc(offZ) + ' (' + PSEAT + ' seater): ₹' + prVal + '</b>');
-            if(typeof pullSheet === 'function') pullSheet(true);
-          } else {
-            say('<b>Price error:</b> ' + esc((res && res.error) || 'Failed'));
-          }
-        }).catch(function(e){
-          say('<b>Could not reach the sheet.</b> ' + esc((e && e.message) || String(e)) +
-              ' The price was not changed.');
-        });
+      if(prVal > 0){
+        var kIn = 'Login|' + homeZ + '|' + offZ;
+        var kOut = 'Logout|' + offZ + '|' + homeZ;
+        var kLegacy = 'Home · ' + homeZ + ' · ' + offZ;
+        var rowCur = PRICE[kIn] || PRICE[kOut] || PRICE[kLegacy] || {};
+        rowCur[String(PSEAT)] = prVal;
+        PRICE[kIn] = rowCur;
+        PRICE[kOut] = rowCur;
+        PRICE[kLegacy] = rowCur;
+        if(typeof liveOn === 'function' && liveOn()){
+          sheetGet('setPrice', { homeZone: homeZ, officeZone: offZ, seater: Number(PSEAT), price: prVal }).then(function(res){
+            if(res && res.ok){
+              say('<b>Price updated for ' + esc(homeZ) + ' → ' + esc(offZ) + ' (' + PSEAT + ' seater): ₹' + prVal + '</b>');
+              if(typeof pullSheet === 'function') pullSheet(true);
+            } else {
+              say('<b>Price error:</b> ' + esc((res && res.error) || 'Failed'));
+            }
+          }).catch(function(e){
+            say('<b>Could not reach the sheet.</b> ' + esc((e && e.message) || String(e)) +
+                ' The price was not changed.');
+          });
+        } else {
+          say('<b>Price updated locally for ' + esc(homeZ) + ' → ' + esc(offZ) + ' (' + PSEAT + ' seater): ₹' + prVal + '</b>');
+          safeRepaint();
+        }
       }
     }
   }
@@ -17023,6 +17071,149 @@ document.addEventListener('click',function(ev){
     }).then(function(j){ S.srv=(j&&j.ok)?{plan:j,open:keepOpen}:{err:(j&&j.error)||'No answer from the backend'}; paint(); })
     .catch(function(e){ S.srv={err:'Could not reach the backend: '+(e&&e.message||e)}; paint(); });
 });
+
+/* ======================================================================
+ *  DRIVER LIVE LOCATION  ->  Ride Day (map + Tracking link card)
+ *
+ *  Reads fn=driverLocations (populated by fn=driverPing in Code (1).gs)
+ *  every 8 seconds while Ride Day is open, matches each driver to their
+ *  cab by phone number (name as fallback), moves the dot on the Live
+ *  tracking Leaflet map, and updates the Tracking link card status live.
+ * ====================================================================== */
+(function(){
+  var DL = window.DRIVERLOC = { byPhone:{}, byName:{}, byCab:{}, err:'', ok:false, map:null, mk:null, tripId:'' };
+
+  function d10(s){ return String(s==null?'':s).replace(/\D/g,'').slice(-10); }
+  function toMs(ts){
+    if(ts==null||ts==='') return 0;
+    if(typeof ts==='number') return ts<1e12?ts*1000:ts;
+    if(/^\d+$/.test(String(ts))){ var n=Number(ts); return n<1e12?n*1000:n; }
+    return Date.parse(ts)||0;
+  }
+  function locFor(t){
+    if(t.cab && DL.byCab[String(t.cab)]) return DL.byCab[String(t.cab)];
+    var crew=null; try{ crew=crewOf(sched(t.cab)); }catch(e){}
+    var ph = d10((crew&&crew.ph) || t.drvPhone || '');
+    var nm = String((crew&&crew.nm) || t.drv || '').trim().toLowerCase();
+    return (ph && DL.byPhone[ph]) || (nm && DL.byName[nm]) || null;
+  }
+  function clock(ms){
+    var d=new Date(ms); function z(n){ return n<10?'0'+n:''+n; }
+    return z(d.getHours())+':'+z(d.getMinutes())+':'+z(d.getSeconds());
+  }
+
+  function applyAll(){
+    (window.TRIPS||[]).forEach(function(t){
+      if(!t.track) return;
+      var sc = (typeof sched==='function') ? sched(t.cab) : null;
+      if(!t.track.url && sc && sc.trackUrl) t.track.url = sc.trackUrl;
+      var loc=locFor(t);
+      if(!loc){ t.track.ll=null; return; }
+      var ms=toMs(loc.ts);
+      t.track.ll=[loc.lat,loc.lng];
+      t.track.ts=ms;
+      t.track.where=loc.lat.toFixed(5)+', '+loc.lng.toFixed(5);
+      t.track.at=ms?clock(ms):'';
+      t.track.ageMin=ms?Math.max(0,Math.round((Date.now()-ms)/60000)):0;
+      t.track.kmh=Math.round(Number(loc.speed)||0);
+    });
+  }
+
+  function statusHtml(t){
+    var k=t.track||{};
+    if(!DL.ok && DL.err) return '<span style="color:#B42323">Location feed: '+esc(DL.err)+'</span>';
+    if(!k.ll) return k.url
+      ? 'External live link saved in the card beside this map. Live GPS dot appears here when the driver app sends a ping.'
+      : 'No driver GPS ping yet. Paste the driver\u2019s live link or wait for the driver app to start sending location.';
+    var secs=Math.max(0,Math.round((Date.now()-k.ts)/1000));
+    var old=secs>300;
+    return '<span class="dotg '+(old?'warn':'ok')+'"></span> '+
+      (old?'Last seen ':'Live \u00b7 updated ')+(secs<60?secs+' s':Math.round(secs/60)+' min')+' ago'+
+      (k.kmh?' \u00b7 '+k.kmh+' km/h':'')+' \u00b7 <span class="mono">'+esc(k.where)+'</span>';
+  }
+
+  var origRoute = window.routeSvgTrip;
+  window.routeSvgTrip = function(t){
+    return '<div id="drvmap" data-trip="'+esc(t.id)+'" style="height:280px;border:1px solid var(--line);'+
+           'border-radius:8px;overflow:hidden;background:#f3f3f3"></div>'+
+           '<div id="drvlive" class="id" style="margin-top:8px">'+statusHtml(t)+'</div>'+
+           '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:12.5px;color:var(--ink-2)">Planned route</summary>'+
+           (origRoute?origRoute(t):'')+'</details>';
+  };
+
+  function drawDriverMap(){
+    var host=document.getElementById('drvmap');
+    if(!host){ if(DL.map){ try{DL.map.remove();}catch(e){} } DL.map=null; DL.mk=null; DL.tripId=''; return; }
+    var t=trip(host.getAttribute('data-trip')); if(!t) return;
+    ensureLeaflet(function(okFlag){
+      var h=document.getElementById('drvmap'); if(!h) return;
+      if(!okFlag){ h.innerHTML='<div style="padding:10px;font-size:12px">The map could not load (no connection to tile server).</div>'; return; }
+      try{
+        if(DL.map){ try{DL.map.remove();}catch(e){} }
+        var k=t.track||{}, map=L.map(h,{scrollWheelZoom:false});
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+        if(k.ll){
+          DL.mk=L.circleMarker(k.ll,{radius:10,color:'#fff',weight:3,fillColor:'#2C5AA8',fillOpacity:1}).addTo(map);
+          var crew=null; try{crew=crewOf(sched(t.cab));}catch(e){}
+          DL.mk.bindTooltip((crew&&crew.nm)||t.drv||'Driver',{permanent:true,direction:'top',offset:[0,-8]});
+          map.setView(k.ll,15);
+        } else { DL.mk=null; map.setView([17.42,78.47],11); }
+        DL.map=map; DL.tripId=t.id;
+        setTimeout(function(){ try{map.invalidateSize();}catch(e){} },60);
+      }catch(e){ h.innerHTML='<div style="padding:10px;font-size:12px;color:#B42323">Map error: '+esc(e&&e.message||e)+'</div>'; }
+    });
+  }
+
+  function updateCard(t){
+    var pos=document.getElementById('trkpos');
+    if(!pos) return;
+    var k=t.track||{};
+    var old=k.ll && k.ageMin>5;
+    pos.className='posn'+(old?' stale':'');
+    pos.innerHTML='<span class="dotg '+(old?'warn':(k.ll?'ok':'off'))+'" style="'+(!k.ll&&!old?'background:var(--ink-3)':'')+'"></span>'+
+      '<div style="min-width:0"><b>'+(k.where?esc(k.where):'No live GPS fix yet')+'</b>'+
+      '<span>'+(k.at?'last updated '+esc(k.at)+' \u00b7 '+k.ageMin+' min ago'+(k.kmh?' \u00b7 '+k.kmh+' km/h':''):(k.url?'External link saved \u2014 open it above for live view; GPS dot appears when driver pings':'No driver GPS ping yet'))+'</span></div>';
+  }
+
+  function moveDot(){
+    var host=document.getElementById('drvmap'); if(!host) return;
+    var t=trip(host.getAttribute('data-trip')); if(!t) return;
+    var live=document.getElementById('drvlive'); if(live) live.innerHTML=statusHtml(t);
+    updateCard(t);
+    var k=t.track||{};
+    if(!k.ll) return;
+    if(DL.map && DL.mk && DL.tripId===t.id){ DL.mk.setLatLng(k.ll); DL.map.panTo(k.ll,{animate:true}); }
+    else drawDriverMap();
+  }
+
+  var _paint=window.paint;
+  window.paint=function(){ var r=_paint.apply(this,arguments); try{drawDriverMap();}catch(e){} return r; };
+  var _sync=window.syncLiveSheetData;
+  window.syncLiveSheetData=function(){ var r=_sync.apply(this,arguments); try{applyAll();}catch(e){} return r; };
+
+  function poll(){
+    if(document.hidden || S.nav!=='ride' || typeof liveOn!=='function' || !liveOn()) return;
+    sheetGet('driverLocations',{}).then(function(j){
+      if(!j || j.ok===false){ DL.ok=false; DL.err=(j&&j.error)||'no answer from the backend'; moveDot(); return; }
+      DL.ok=true; DL.err='';
+      var bp={}, bn={}, bc={};
+      (j.drivers||[]).forEach(function(d){
+        var o={lat:Number(d.lat),lng:Number(d.lng),speed:d.speed,ts:d.ts||d.timestamp};
+        if(!isFinite(o.lat)||!isFinite(o.lng)) return;
+        if(d.cabId) bc[String(d.cabId)]=o;
+        if(d.phone) bp[d10(d.phone)]=o;
+        if(d.name)  bn[String(d.name).trim().toLowerCase()]=o;
+      });
+      DL.byCab=bc; DL.byPhone=bp; DL.byName=bn;
+      applyAll(); moveDot();
+    }).catch(function(e){ DL.ok=false; DL.err='could not reach the backend ('+(e&&e.message||e)+')'; moveDot(); });
+  }
+  setInterval(poll, 8000);
+  setTimeout(poll, 1500);
+  document.addEventListener('click',function(ev){
+    if(ev.target && ev.target.closest && ev.target.closest('[data-trip]')) setTimeout(poll,400);
+  });
+})();
 </script>
 </body>
 </html>
