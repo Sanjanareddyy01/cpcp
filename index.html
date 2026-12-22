@@ -7677,8 +7677,8 @@ function askLeave(){
   d.id='leaveBox';
   d.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px';
   d.innerHTML='<div role="dialog" aria-modal="true" style="background:#fff;color:#252329;border-radius:14px;padding:20px;max-width:340px;width:100%">'+
-    '<b style="font-size:16px">Are you sure you want to leave and start again?</b>'+
-    '<p style="font-size:13.5px">Your data is already saved. Starting again makes a new booking.</p>'+
+    '<b style="font-size:16px">Are you sure you want to go back?</b>'+
+    '<p style="font-size:13.5px">Your data has been saved and sent to our admin panel. If you want to do another registration, you can go back.</p>'+
     '<button type="button" class="btn" id="leaveYes">Sure</button>'+
     '<button type="button" class="btn2" id="leaveNo" style="margin-top:8px">Cancel</button></div>';
   document.body.appendChild(d);
@@ -7691,7 +7691,7 @@ function askLeave(){
   };
 }
 window.addEventListener('popstate',function(){
-  if(!window.BOOKED) return;
+  if(!window.BOOKED && !document.getElementById('myRef')) return;
   try{ history.pushState({booked:1},''); }catch(e){}
   askLeave();
 });
@@ -7764,6 +7764,7 @@ function updateRiderFromStatus(j){
   RIDER_UI_SIG = sig;
   window.RIDER_STATUS = j;
   RIDER_STATUS = j;
+  if(window.LOOKUP) return;
   /* Keep the ride screen in step with what the sheet says: a rider who checked
      in on their phone and then reloaded must still be shown as in the cab. */
   try{ if(j && j.rideState && typeof window.cpSetRideState === 'function') window.cpSetRideState(j.rideState); }catch(e){}
@@ -8378,10 +8379,12 @@ post['8 Confirmed']=function(){
   if(!exDone()){var b=document.querySelector('#screen .btn');if(b){b.insertAdjacentHTML('beforebegin',exBlock());b.disabled=true;b.style.opacity='.45';}}
 };
 post['10 Checking']=function(){
+  markBooked();
+  Array.prototype.forEach.call($('screen').children,function(el){ el.style.pointerEvents='none'; el.setAttribute('inert',''); });
   var live=payPoll();
   $('screen').insertAdjacentHTML('beforeend',
     '<div class="note" style="text-align:center;margin-top:12px"><b>This usually takes 30 minutes. You will be sent a confirmation message once verified.</b><br>Any queries? Please contact <a href="mailto:commutepro.co@gmail.com" style="color:inherit;font-weight:800">commutepro.co@gmail.com</a></div>'+
-    (live?'<div class="note" style="text-align:center">You can close this page. Open your link again and it will pick up from here.</div>'
+    (live?'<div class="note" style="text-align:center">You can close this page. Later, open your link and tap <b>Already booked? See my ride</b>.</div><button type="button" class="btn2" onclick="location.reload()">Refresh</button>'
          :'<button class="btn2" style="border-style:dashed" data-go="11 All set">Demo only: the office approves the payment</button>'));
 };
 post['11 All set']=function(){
@@ -8798,7 +8801,8 @@ document.addEventListener('input',function(e){
     return null;
   }
   var initStep = readHash();
-  if(initStep == null && restorePending()) initStep = byTab(PENDING_STAGE==='paid'?'Today':PENDING_STAGE==='utr'?'Pay UTR':'10 Checking');
+  var saved=null; try{ saved=JSON.parse(localStorage.getItem('cp.pending')||'null'); }catch(e){}
+  if(initStep == null && saved && saved.stage==='utr' && restorePending()) initStep = byTab('Pay UTR');
   show(initStep != null ? initStep : 0);
   /* Riders who paid earlier, or on another phone, have no saved session: let them sign in. */
   (function(){
@@ -8811,17 +8815,20 @@ document.addEventListener('input',function(e){
     b.onclick=function(){
       cpOpenModal('See my ride','<input class="tx" id="myRef" placeholder="Ref ID" autocomplete="off">'+
         '<input class="tx" id="myPh" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit WhatsApp number" style="margin-top:8px">'+
-        '<div id="myMsg" style="font-size:13px;margin:8px 0"></div><button type="button" class="btn" id="myGo">Open</button>');
+        '<div id="myMsg" style="font-size:13px;margin:8px 0"></div><button type="button" class="btn" id="myGo">Open</button><button type="button" class="btn2" id="myBack" style="margin-top:8px">\u2190 Back</button>');
+      try{ history.pushState({lookup:1},''); }catch(e){}
+      document.getElementById('myBack').onclick=askLeave;
       document.getElementById('myGo').onclick=function(){
         var ref=document.getElementById('myRef').value.trim().toUpperCase(), ph=document.getElementById('myPh').value.replace(/\D/g,'').slice(-10);
         var msg=document.getElementById('myMsg');
         if(!ref||ph.length<10){ msg.textContent='Enter your Ref ID and 10-digit number.'; return; }
-        msg.textContent='Checking\u2026'; REF.id=ref; REF.phone=ph;
+        msg.textContent='Checking\u2026'; REF.id=ref; REF.phone=ph; window.LOOKUP=true;
         pollRiderStatus().then(function(j){
+          window.LOOKUP=false;
           if(!j||!j.ok||!Array.isArray(j.cabs)){ msg.textContent=(j&&j.error)||'Could not check your booking. Try again.'; return; }
           var paid=String((j.pay&&j.pay.status)||j.pay||'').toLowerCase()==='verified' ||
             j.cabs.some(function(c){ return String(c.payment||'').toLowerCase()==='verified'; });
-          if(!paid){ msg.textContent='Your payment is not approved yet.'; return; }
+          if(!paid){ msg.textContent='Your payment is still under verification. We\u2019ll get back to you soon. Thank you for your patience.'; return; }
           savePending('paid');
           try{ localStorage.setItem('cp.paid',localStorage.getItem('cp.pending')); }catch(e){}
           clearPending(); markBooked(); cpCloseModal(); b.style.display='none';
