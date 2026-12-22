@@ -4329,20 +4329,10 @@ var qrcode = function() {
       return [SERVED_PICKUP.reduce(function(best,a){
         return Math.hypot(lat-a.lat,lng-a.lng) < Math.hypot(lat-best.lat,lng-best.lng) ? a : best; })];
     } else {
-      var list=SERVED_DROP;
-      var matches = list.filter(function(a){
-        return a.boundaries.some(function(id){ return inBoundary(lat,lng,id); });
-      });
-      if(matches.length) return matches;
-      if(lat >= 17.40 && lat <= 17.46 && lng >= 78.33 && lng <= 78.42){
-        var best = null, minDist = Infinity;
-        list.forEach(function(a){
-          var d = Math.hypot(lat - a.lat, (lng - a.lng) * 0.95);
-          if(d < minDist){ minDist = d; best = a; }
-        });
-        if(best && minDist <= 0.06) return [best];
-      }
-      return [];
+      var inZone = SERVED_DROP.some(function(a){ return (a.boundaries||[]).some(function(id){ return inBoundary(lat,lng,id); }); });
+      if(!inZone) return [];
+      return [SERVED_DROP.reduce(function(best,a){
+        return Math.hypot(lat-a.lat,lng-a.lng) < Math.hypot(lat-best.lat,lng-best.lng) ? a : best; })];
     }
   }
   function areaAt(which,lat,lng){ var r=areasAt(which,lat,lng); return r.length?r[0]:null; }
@@ -4610,8 +4600,8 @@ var qrcode = function() {
   }
 
   /* Part of a zone ring that is closer to this area's centre than to any other. */
-  function areaCell(ring, area){
-    return SERVED_PICKUP.reduce(function(poly, o){
+  function areaCell(ring, area, list){
+    return list.reduce(function(poly, o){
       if(o === area) return poly;
       function side(p){ return Math.pow(p[0]-area.lat,2)+Math.pow(p[1]-area.lng,2)-Math.pow(p[0]-o.lat,2)-Math.pow(p[1]-o.lng,2); }
       var out = [];
@@ -4643,74 +4633,22 @@ var qrcode = function() {
 
     var svgRenderer = (window.L && typeof window.L.svg === 'function') ? window.L.svg({ padding: 2.0 }) : undefined;
 
-    if(which === 'home'){
-      var sel = LOC.home.set ? LOC.home.areaNames[0] : null;
-      var rings = {}, fit = null;
-      SERVED_PICKUP.forEach(function(a){ a.boundaries.forEach(function(id){
-        if(SERVICE_BOUNDARIES[id]) rings[id] = SERVICE_BOUNDARIES[id].rings; }); });
-      SERVED_PICKUP.forEach(function(area){
-        if(sel && area.name !== sel) return;
-        Object.keys(rings).forEach(function(id){ rings[id].forEach(function(ring){
-          var cell = areaCell(ring, area);
-          if(cell.length < 3) return;
-          var poly = window.L.polygon(cell, { renderer: svgRenderer, color:'#15803D', weight: sel ? 2 : 0.8,
-            fillColor:'#22C55E', fillOpacity:0.28, interactive:false }).addTo(map);
-          map._cpPolygons.push(poly);
-          if(!fit) fit = window.L.latLngBounds(poly.getBounds().getSouthWest(), poly.getBounds().getNorthEast());
-          else fit.extend(poly.getBounds());
-        }); });
-      });
-      if(fit) try{ map.fitBounds(fit, { padding:[22,22], maxZoom:15, animate:false }); }catch(e){}
-    } else {
-      var ids={};
-      SERVED_DROP.forEach(function(a){ a.boundaries.forEach(function(id){ ids[id]=1; }); });
-      var offBounds = null;
-      Object.keys(ids).forEach(function(id){
-        var b=SERVICE_BOUNDARIES[id]; if(!b) return;
-        b.rings.forEach(function(ring){
-          var fillPoly = window.L.polygon(ring, {
-            pane: fillPaneName,
-            renderer: svgRenderer,
-            stroke: false,
-            fillColor: '#22C55E',
-            fillOpacity: fillPaneName ? 1 : 0.24,
-            interactive: false
-          }).addTo(map);
-          map._cpPolygons.push(fillPoly);
-
-          var borderPoly = window.L.polygon(ring, {
-            renderer: svgRenderer,
-            color: '#16A34A',
-            weight: (id === 'hitec_financial_corridor') ? 1.5 : 2,
-            fill: true,
-            fillColor: '#22C55E',
-            fillOpacity: 0.001,
-            interactive: true
-          }).addTo(map);
-          map._cpPolygons.push(borderPoly);
-
-          if(typeof borderPoly.getBounds === 'function' && window.L.latLngBounds){
-            var bds2 = borderPoly.getBounds();
-            if(!offBounds) offBounds = window.L.latLngBounds(bds2.getSouthWest(), bds2.getNorthEast());
-            else offBounds.extend(bds2);
-          }
-
-          if(typeof borderPoly.on === 'function'){
-            borderPoly.on('click', function(ev){
-              var matched = areaAt('office', ev.latlng.lat, ev.latlng.lng);
-              setPin('office', ev.latlng.lat, ev.latlng.lng, (matched && matched.name) || 'Office area', 'moved');
-              reverseGeocode('office', ev.latlng.lat, ev.latlng.lng);
-            });
-          }
-        });
-      });
-
-      if(!LOC.office.set && !LOC.office.outside && offBounds && typeof offBounds.isValid === 'function' && offBounds.isValid() && typeof map.fitBounds === 'function'){
-        try{
-          map.fitBounds(offBounds, { padding: [22, 22], maxZoom: 13 });
-        }catch(e){}
-      }
-    }
+    var list = which === 'home' ? SERVED_PICKUP : SERVED_DROP;
+    var sel = LOC[which].set ? LOC[which].areaNames[0] : null;
+    var rings = {};
+    list.forEach(function(a){ (a.boundaries||[]).forEach(function(id){
+      if(SERVICE_BOUNDARIES[id]) rings[id] = SERVICE_BOUNDARIES[id].rings; }); });
+    list.forEach(function(area){
+      if(sel && area.name !== sel) return;
+      Object.keys(rings).forEach(function(id){ rings[id].forEach(function(ring){
+        var cell = areaCell(ring, area, list);
+        if(cell.length < 3) return;
+        map._cpPolygons.push(window.L.polygon(cell, { renderer: svgRenderer, color:'#15803D', weight:2,
+          fillColor:'#22C55E', fillOpacity:0.28, interactive:false }).addTo(map));
+      }); });
+      /* Wide, fixed zoom so the whole area stays in view. */
+      if(sel) try{ map.setView([area.lat, area.lng], 12, { animate:false }); }catch(e){}
+    });
   }
 
   function showMapError(which,el,msg){
@@ -6934,7 +6872,7 @@ var qrcode = function() {
      after a save, so a correction is not lost either. */
   var exSaveTimer = null, exSavedSig = '';
   function exAutoSave(){
-    if(!exDone()) return;
+    if(!exDone() || SCREENS[cur].tab==='4 Timings') return;
     var sig = [EX.office, EX.ecn, EX.ec].join('|');
     if(sig === exSavedSig) return;              /* nothing changed since the last save */
     clearTimeout(exSaveTimer);
@@ -8058,7 +7996,7 @@ function tmDayRow(k,arr){
     return '<button type="button" class="chipday'+(arr.indexOf(i)>-1?' on':'')+'" data-cp="tmday" data-tk="'+k+'" data-d="'+i+'" aria-pressed="'+(arr.indexOf(i)>-1)+'" aria-label="'+DAYFULL[i]+'">'+l+'</button>';}).join('')+'</div>';
 }
 
-function timeSelect(k){
+function timeSelect(k,skip){
   var groups=[['Early morning',240,450],['Morning',480,690],['Afternoon',720,990],['Evening',1020,1230],['Night',1260,1410],['Midnight',0,210]];
   var cur=TIMES[k]?'':((CIRC[k]&&CIRC[k].time)||'');
   return '<select class="tx" data-timesel="'+k+'" style="display:block;width:100%;margin-top:5px"><option value="">Choose a time</option>'+
@@ -8066,6 +8004,7 @@ function timeSelect(k){
       var o='';
       for(var m=g[1];m<=g[2];m+=30){
         var v=('0'+Math.floor(m/60)).slice(-2)+':'+(m%60?'30':'00');
+        if(skip&&skip.indexOf(v)>=0) continue;
         o+='<option value="'+v+'"'+(v===cur?' selected':'')+'>'+t12(m)+'</option>';
       }
       return '<optgroup label="'+g[0]+'">'+o+'</optgroup>';
@@ -8095,7 +8034,7 @@ function tmStd(k,title,opts){
       }).join('') +
     '</div>' +
     '<label style="display:block;margin-top:11px;font-size:12px;font-weight:700;color:var(--ink-2)">Other timings' +
-      timeSelect(k) + '</label>';
+      timeSelect(k,opts) + '</label>';
 
   if (activeTime) {
     h += '<div style="font-size:12px;font-weight:700;color:var(--ink-2);margin-top:14px">Days for this timing (' + (isReach ? 'Morning' : 'Evening') + '):</div>' + tmDayRow(k, SD[k]);
@@ -8121,7 +8060,7 @@ function timingsHtml(){
     '<button class="btn">Continue</button>';
 }
 function tmErr(msg){ var e=document.getElementById('tmmsg'); if(!e) return; if(msg){ e.textContent=msg; e.style.display='block'; } else { e.style.display='none'; } }
-function tmRefresh(){ var w=document.getElementById('tmwrap'); if(!w) return; var sc=$('screen'), y=sc.scrollTop; w.innerHTML=tmBody(); sc.scrollTop=y; }
+function tmRefresh(){ var w=document.getElementById('tmwrap'); if(!w) return; var sc=$('screen'), y=sc.scrollTop; w.innerHTML=tmBody(); addDetails(); sc.scrollTop=y; }
 function othRefresh(){ tmRefresh(); }
 
 /* outside our zones: straight to the waitlist */
@@ -8297,7 +8236,11 @@ function poolSeatsFix(leg){
 }
 var post={};
 post['1 Details']=function(){var b=document.querySelector('#screen .btn');if(b)b.insertAdjacentHTML('beforebegin','<p class="fl">Friend’s referral ID (optional)</p><input class="tx" data-friend placeholder="e.g. ANAN5521" value="'+esc(REF.friend)+'" autocomplete="off">');};
-post['4 Timings']=function(){ say('m-time','think','Pick one or two timings. Each one has its own days.'); };
+post['4 Timings']=function(){ say('m-time','think','Pick one or two timings. Each one has its own days.'); addDetails(); };
+function addDetails(){
+  var b=document.querySelector('#screen .btn');
+  if(b && !document.querySelector('#screen [data-co-input]')) b.insertAdjacentHTML('beforebegin',exBlock());
+}
 post['6 Filling up']=function(){
   var s=document.querySelector('#screen .status'),n=[];
   if(timingsText())n.push('Your timings: '+timingsText()+'.');if(REF.friend)n.push('Pooling with '+REF.friend+' if they are on your route.');
@@ -8575,6 +8518,7 @@ document.addEventListener('click',function(e){
     for(var q4=0;q4<sets4.length;q4++){
       if(!sets4[q4].days.length){ tmErr('Pick at least one day for your '+sets4[q4].time+' timing.'); return; }
     }
+    if(!exDone()){ tmErr('Fill your office name, emergency contact name and 10-digit number first.'); return; }
     syncWay(); sync('timings'); return show(byTab('5 Price'));
   }
 
