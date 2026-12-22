@@ -4307,6 +4307,34 @@ var qrcode = function() {
     }
     return inside;
   }
+  /* Short links are expanded by the backend. */
+  window.CP_LINK_RESOLVER = window.CP_LINK_RESOLVER || function(u){
+    var ep = window.CP_ENDPOINT;
+    return fetch(ep+(ep.indexOf('?')<0?'?':'&')+'fn=expandLink&url='+encodeURIComponent(u))
+      .then(function(r){ return r.json(); }).then(function(j){ if(!j.ok) throw new Error('link'); return j.url; });
+  };
+  function kmBetween(a,b,c,d){
+    var r=Math.PI/180, x=Math.pow(Math.sin((c-a)*r/2),2)+Math.cos(a*r)*Math.cos(c*r)*Math.pow(Math.sin((d-b)*r/2),2);
+    return 12742*Math.asin(Math.sqrt(x));
+  }
+  /* Zone centres and radii come from the Zones sheet (admin: Zones and Pricing). */
+  (function loadZones(){
+    var ep = window.CP_ENDPOINT; if(!ep) return;
+    fetch(ep+(ep.indexOf('?')<0?'?':'&')+'fn=zonesGeo').then(function(r){ return r.json(); }).then(function(j){
+      if(!j.ok) return;
+      function key(n){ return String(n).toLowerCase().trim().replace(/(.)\1+$/,'$1'); }
+      [['home',SERVED_PICKUP,false],['office',SERVED_DROP,true]].forEach(function(t){
+        var next = j.zones.filter(function(z){ return /drop|office/i.test(z.type) === t[2]; }).map(function(z){
+          var old = t[1].filter(function(a){ return key(a.name)===key(z.name); })[0] || {};
+          return { name: old.name || z.name, alias: old.alias || [z.name.toLowerCase()], boundaries: old.boundaries || [], lat:z.lat, lng:z.lng, km:z.km };
+        });
+        if(!next.length) return;
+        t[1].splice.apply(t[1], [0,t[1].length].concat(next));
+        FALLBACK[t[0]] = next.map(function(a){ return [a.name,a.lat,a.lng]; });
+      });
+      try{ show(cur); }catch(e){}
+    }).catch(function(){});
+  })();
   function inBoundary(lat,lng,id){
     var b=SERVICE_BOUNDARIES[id];
     if(!b) return false;
@@ -4319,6 +4347,11 @@ var qrcode = function() {
   }
   function areasAt(which,lat,lng){
     if(!validLatLng(lat,lng)) return [];
+    var zl = which==='home' ? SERVED_PICKUP : SERVED_DROP;
+    if(zl.length && zl[0].km){
+      return zl.filter(function(a){ return kmBetween(lat,lng,a.lat,a.lng) <= a.km; })
+        .sort(function(a,b){ return kmBetween(lat,lng,a.lat,a.lng)-kmBetween(lat,lng,b.lat,b.lng); }).slice(0,1);
+    }
     if(which==='home'){
       // Pickup areas are looked up BY NAME, never by position in SERVED_PICKUP.
       // They used to be SERVED_PICKUP[0]..[4]; adding Boduppal to that array silently
@@ -4635,19 +4668,12 @@ var qrcode = function() {
 
     var list = which === 'home' ? SERVED_PICKUP : SERVED_DROP;
     var sel = LOC[which].set ? LOC[which].areaNames[0] : null;
-    var rings = {};
-    list.forEach(function(a){ (a.boundaries||[]).forEach(function(id){
-      if(SERVICE_BOUNDARIES[id]) rings[id] = SERVICE_BOUNDARIES[id].rings; }); });
-    list.forEach(function(area){
-      if(sel && area.name !== sel) return;
-      Object.keys(rings).forEach(function(id){ rings[id].forEach(function(ring){
-        var cell = areaCell(ring, area, list);
-        if(cell.length < 3) return;
-        map._cpPolygons.push(window.L.polygon(cell, { renderer: svgRenderer, color:'#15803D', weight:2,
-          fillColor:'#22C55E', fillOpacity:0.28, interactive:false }).addTo(map));
-      }); });
-      /* Wide, fixed zoom so the whole area stays in view. */
-      if(sel) try{ map.setView([area.lat, area.lng], 12, { animate:false }); }catch(e){}
+    list.forEach(function(a){
+      if(!a.km || (sel && a.name !== sel)) return;
+      var circle = window.L.circle([a.lat,a.lng], { radius: a.km*1000, renderer: svgRenderer, color:'#15803D', weight:2,
+        fillColor:'#22C55E', fillOpacity:0.28, interactive:false }).addTo(map);
+      map._cpPolygons.push(circle);
+      if(sel) try{ map.fitBounds(circle.getBounds(), { padding:[30,30], maxZoom:13, animate:false }); }catch(e){}
     });
   }
 
@@ -7522,7 +7548,7 @@ var qrcode = function() {
         ? 'Both ways it is. Two cabs, two seats, and the same faces each time.'
         : tripWay==='in' ? 'Mornings only is completely fine. Plenty do that.'
         : 'Evenings only, noted. I will find you an evening cab.'); }
-    if(t.dataset.st){ seater=+t.dataset.st; seatPick=null; seatPickPM=null; show(cur);
+    if(t.dataset.st){ seater=+t.dataset.st; seatPick=null; seatPickPM=null; show(cur); if(SCREENS[cur].tab==='5 Price') sync('timings');
       return say('m-price','wink',seater===3
         ? 'One less stop, and every seat is a window. You will reach sooner.'
         : seater===6 ? 'Six seater. Lowest price, a few more faces, and room to stretch.'
@@ -7883,7 +7909,7 @@ function sync(status){
     officeLink:hasOff?gmaps(LOC.office.lat,LOC.office.lng):'',
     company:EX.office,ecName:EX.ecn,ecPhone:EX.ec,
     reach:(function(){var s=bookedSets().find(function(x){return x.id==='reach'||x.dir==='morning';});return s?s.time:'';})(),leave:(function(){var s=bookedSets().find(function(x){return x.id==='leave'||x.dir==='evening';});return s?s.time:'';})(),days:daysText(),other:timingsText(),
-    ride:tripWay,seater:seater,week:weekTotal(),
+    ride:tripWay,seater:(STEPNUM[status]>=5||SCREENS[cur].tab==='5 Price')?seater:'',week:weekTotal(),
     seat:(tripWay==='in'?[seatPick]:tripWay==='out'?[seatPickPM]:[seatPick,seatPickPM]).filter(Boolean).join(' / '),utr:PAY.utr,status:status,step:STEPNUM[status]||0};
   window.CP_LAST=d;
   return cpPostLead(d);
@@ -8748,15 +8774,17 @@ document.addEventListener('input',function(e){
   var saved=null; try{ saved=JSON.parse(localStorage.getItem('cp.pending')||'null'); }catch(e){}
   if(initStep == null && saved && saved.stage==='utr' && restorePending()) initStep = byTab('Pay UTR');
   show(initStep != null ? initStep : 0);
-  /* Riders who paid earlier, or on another phone, have no saved session: let them sign in. */
-  (function(){
-    if(window.BOOKED) return;
+  /* Sign-in lives inside the app frame so it shows on phones too. */
+  function addSignIn(){
+    var sc=$('screen');
+    if((cur!==0 && SCREENS[cur].tab!=='Pay UTR') || !sc || document.getElementById('myRideBtn')) return;
     var b=document.createElement('button');
-    b.type='button'; b.className='btn2'; b.textContent='Already booked? See my ride';
-    b.style.cssText='display:block;width:calc(100% - 24px);max-width:420px;margin:10px auto';
-    document.body.insertBefore(b,document.body.firstChild);
-    document.addEventListener('click',function(){ setTimeout(function(){ b.style.display=(cur===0&&!window.BOOKED)?'block':'none'; },0); });
-    b.onclick=function(){
+    b.type='button'; b.id='myRideBtn'; b.textContent='Already booked? See my ride';
+    b.style.cssText='display:block;width:100%;flex:0 0 auto;margin:0 0 12px;padding:12px;border:1.5px solid #252329;border-radius:30px;background:#fff;color:#252329;font:inherit;font-weight:800;cursor:pointer';
+    b.onclick=openMyRide;
+    sc.insertBefore(b,sc.firstChild);
+  }
+  function openMyRide(){
       cpOpenModal('See my ride','<input class="tx" id="myRef" placeholder="Ref ID" autocomplete="off">'+
         '<input class="tx" id="myPh" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit WhatsApp number" style="margin-top:8px">'+
         '<div id="myMsg" style="font-size:13px;margin:8px 0"></div><button type="button" class="btn" id="myGo">Open</button><button type="button" class="btn2" id="myBack" style="margin-top:8px">\u2190 Back</button>');
@@ -8775,12 +8803,27 @@ document.addEventListener('input',function(e){
           if(!paid){ msg.textContent='Your payment is still under verification. We\u2019ll get back to you soon. Thank you for your patience.'; return; }
           savePending('paid');
           try{ localStorage.setItem('cp.paid',localStorage.getItem('cp.pending')); }catch(e){}
-          clearPending(); markBooked(); cpCloseModal(); b.style.display='none';
+          clearPending(); markBooked(); cpCloseModal();
           show(byTab('Today'));
         });
       };
+    }
+  new MutationObserver(addSignIn).observe($('screen'),{childList:true});
+  addSignIn();
+  /* Phones cannot pull to refresh because the page is locked, so give a button. */
+  (function(){
+    var back=document.getElementById('backBtn'); if(!back) return;
+    var r=document.createElement('button');
+    r.type='button'; r.id='refreshBtn'; r.textContent='\u21bb'; r.setAttribute('aria-label','Refresh');
+    r.style.cssText='background:none;border:none;color:#fff;font-size:20px;cursor:pointer;padding:2px 10px 2px 0';
+    r.onclick=function(){
+      if(!window.BOOKED && cur!==0 && !window.confirm('Refresh now? Unsaved choices will be lost.')) return;
+      history.replaceState(null,'',location.pathname+location.search);
+      location.reload();
     };
+    back.parentNode.insertBefore(r,back.nextSibling);
   })();
+
 
   if(typeof window !== 'undefined' && window.addEventListener){
     window.addEventListener('hashchange', function(){
