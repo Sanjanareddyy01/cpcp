@@ -5668,13 +5668,9 @@ var qrcode = function() {
        never moves. */
     var url = trackLink();
     if(url){
-      return '<div class="eta" style="background:#F2F8F3;border:1px solid var(--line);border-left:3px solid var(--ok);color:var(--ink)">' +
-        '<div><b>Live location is on</b>' +
-        '<span style="display:block;color:var(--ink-3);margin-top:2px">' +
-        'Shared by ' + esc((al && al.driverName) ? al.driverName : 'your driver') +
-        (al && al.plate ? ' \u00b7 ' + esc(al.plate) : '') +
-        '. Opens in Maps or WhatsApp.</span></div>' +
-        '<span style="font-size:11px;font-weight:700;color:var(--ok);letter-spacing:.04em">LIVE</span></div>';
+      return '<div class="eta" style="background:#2F3443;color:#fff;display:flex;justify-content:space-between;align-items:center">' +
+        '<div><b>Your cab is live</b><span style="display:block;opacity:.75;margin-top:2px">Tap Track my cab live to see where it is</span></div>' +
+        '<span style="font-size:11px;font-weight:700;letter-spacing:.04em">LIVE</span></div>';
     }
     var why = (al && al.plate)
       ? 'Your driver has not shared live location for this ride yet. Call them and they can send it.'
@@ -5734,10 +5730,9 @@ var qrcode = function() {
        getting rid of - and the rider is pointed at the driver instead. */
     if(st!=='done'){
       var trkU = trackLink();
-      if(trkU){
-        h+='<a class="btn2" href="'+esc(trkU)+'" target="_blank" rel="noopener noreferrer" '+
-           'style="display:block;text-align:center;text-decoration:none" data-track="1">Track my cab live</a>';
-      }
+      h += trkU
+        ? '<a class="btn2" href="'+esc(trkU)+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none" data-track="1">Track my cab live</a>'
+        : '<button type="button" class="btn2" disabled style="opacity:.45">Track my cab live</button>';
     }
     if(st==='before') h+='<button class="btn" data-ride="onride">I am in the cab</button>';
     if(st==='onride') h+='<button class="btn" data-ride="done">I got off the cab</button>';
@@ -7028,7 +7023,7 @@ var qrcode = function() {
   }
 
   function tabBar(on){
-    var items = [['Ride Day','Ride Day','\uD83D\uDCCD'],['Today','Today','\uD83D\uDE96'],['Schedule','Schedule','\uD83D\uDCC5'],['My account','Account','\uD83D\uDC64']];
+    var items = [['Today','Today','\uD83D\uDE96'],['Schedule','Schedule','\uD83D\uDCC5'],['My account','Account','\uD83D\uDC64']];
     return '<div class="tabs">'+items.map(function(t){
       return '<button data-go="'+t[0]+'"'+(on===t[0]?' aria-current="true"':'')+'><span class="rd-ico" aria-hidden="true">'+t[2]+'</span>'+t[1]+'</button>';}).join('')+'</div>';
   }
