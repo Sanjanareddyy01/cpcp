@@ -5488,7 +5488,7 @@ function SCRsched(){
           '<input class="tx mono" id="trk_'+c.id+'" style="flex:1;min-width:240px" '+
             'placeholder="Paste the link the driver shared (https://...)" value="'+esc(s.trackUrl||'')+'">'+
           '<button class="bt sm" data-settrack="'+c.id+'">Save link</button>'+
-          (s.trackUrl?'<button class="bt sm" data-cleartrack="'+c.id+'">Remove</button>':'')+
+          (s.trackUrl?'<a class="bt sm pri" href="'+esc(s.trackUrl)+'" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open live tracking</a><button class="bt sm" data-cleartrack="'+c.id+'">Remove</button>':'')+
         '</div>'+
         '<div class="by">'+(s.trackUrl
           ? 'Riders on this cab can open this from <b>Track my cab</b>.'
@@ -8631,6 +8631,11 @@ document.addEventListener('click',function(ev){
     var sT = schedFor(cidT), crewT = crewOf(sT);
     var inp = document.getElementById('trk_'+cidT);
     var url = d.cleartrack ? '' : String((inp&&inp.value)||'').trim();
+    /* WhatsApp and Maps share text with words around the link; keep only the link. */
+    if(url){
+      var found = url.match(/https?:\/\/[^\s<>"']+/i) || url.match(/(?:maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|(?:www\.)?google\.com\/maps)[^\s<>"']*/i);
+      if(found) url = (/^http/i.test(found[0]) ? '' : 'https://') + found[0].replace(/[.,;)\]]+$/,'');
+    }
     if(url && !/^https?:\/\//i.test(url)){
       say('<b>That is not a link we can give a rider.</b> It has to start with http:// or https:// \u2014 '+
           'paste what the driver actually shared.');
@@ -8642,16 +8647,7 @@ document.addEventListener('click',function(ev){
     }
     var prevT = sT.trackUrl || '';
     sT.trackUrl = url;
-    sheetGet('saveAllotment', {
-      cabId: cidT,
-      driverName: sT.drvName || (crewT?crewT.nm:''),
-      driverPhone: sT.drvPhone || (crewT?crewT.ph:''),
-      vehiclePlate: sT.plate || (crewT?crewT.plate:''),
-      cabType: sT.cabType || (crewT?crewT.veh:''),
-      otpMorning: sT.otpMorning || '', otpEvening: sT.otpEvening || '',
-      trackUrl: url,
-      startDate: sT.start, endDate: sT.end
-    }).then(function(r){
+    sheetGet('setTrackUrl', { cabId: cidT, trackUrl: url }).then(function(r){
       if(r && r.ok){
         say(url ? '<b>Live location link saved for '+esc(cidT)+'.</b> Riders on this cab can open it now.'
                 : '<b>Link removed from '+esc(cidT)+'.</b> Riders are told tracking is not available.');

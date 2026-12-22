@@ -4137,7 +4137,8 @@ var qrcode = function() {
     return pfGuide('Tap once. I fill in the amount for you.')+
       pfMoney('a','Your app opens with all of this ready')+
       '<div class="pf-box">'+pfCp('UPI id',UPI.vpa)+pfCp('Reference',esc(REF.id))+'</div>'+
-      '<div class="pf-appbar"><div><b>&#9889;</b>GPay</div><div><b>&#9742;</b>PhonePe</div><div><b>&#8377;</b>Paytm</div><div><b>&#127974;</b>Bank</div></div>'+
+      '<div class="pf-foot">'+[['gpay','Google Pay'],['phonepe','PhonePe'],['paytm','Paytm']].map(function(a){
+        return '<button class="btn2" data-payflow="upiapp" data-app="'+a[0]+'">Pay with '+a[1]+'</button>'; }).join('')+'</div>'+
       '<div class="pf-foot"><button class="btn red" data-payflow="upiapp">Open my UPI app</button>'+
       '<button class="btn2" data-payflow="utr">I have paid, enter my UTR</button>'+
       '<div class="note">Check the name says <b>CommutePro</b>. After paying, type the last 4 or 6 digits of your UTR here.</div></div>';
@@ -4323,59 +4324,10 @@ var qrcode = function() {
       // They used to be SERVED_PICKUP[0]..[4]; adding Boduppal to that array silently
       // turned every index after it into the wrong area, and a rider in Pocharam would
       // have been told they were in Boduppal. A named lookup cannot drift like that.
-      var P = function(n){
-        for(var i=0;i<SERVED_PICKUP.length;i++) if(SERVED_PICKUP[i].name===n) return SERVED_PICKUP[i];
-        return null;
-      };
-      var pick = function(n){ var a=P(n); return a?[a]:[]; };
-      var inW7 = inBoundary(lat,lng,'ghmc_w7');
-      var inW10 = inBoundary(lat,lng,'ghmc_w10');
-      var inMed = inBoundary(lat,lng,'medipally_mandal');
-      var inGhat = inBoundary(lat,lng,'ghatkesar_mandal');
-      var inPeerZone = inBoundary(lat,lng,'peerzadiguda_zone');
-      var inMedZone = inBoundary(lat,lng,'medipally_zone');
-      var inPochZone = inBoundary(lat,lng,'pocharam_zone');
-      var inGhatZone = inBoundary(lat,lng,'ghatkesar_zone');
-
-      if(inW7 || inW10){
-        return pick('Uppal');
-      }
-      if(inPeerZone){
-        /* Boduppal sits inside the Peerzadiguda boundary but is its own area with its
-           own centre, so decide between them by whichever centre is nearer. */
-        var pz=P('Peerzadiguda'), bz=P('Boduppal');
-        if(pz && bz){
-          var dP=Math.hypot(lat-pz.lat, lng-pz.lng), dB=Math.hypot(lat-bz.lat, lng-bz.lng);
-          return [dB < dP ? bz : pz];
-        }
-        return pick('Peerzadiguda');
-      }
-      if(inMedZone){
-        return pick('Medipally');
-      }
-      if(inPochZone){
-        return pick('Pocharam');
-      }
-      if(inGhatZone){
-        return pick('Ghatkesar');
-      }
-      // Boundary seam fallbacks
-      if(inBoundary(lat,lng,'medipally_mandal')){
-        /* Distances measured against the areas' own centres, so moving a centre can
-           never leave a hard-coded pair behind. */
-        var mA=P('Medipally'), pA=P('Peerzadiguda'), bA=P('Boduppal');
-        var cand=[mA,pA,bA].filter(Boolean);
-        if(!cand.length) return [];
-        return [cand.reduce(function(best,a){
-          return Math.hypot(lat-a.lat,lng-a.lng) < Math.hypot(lat-best.lat,lng-best.lng) ? a : best; })];
-      }
-      if(inBoundary(lat,lng,'ghatkesar_mandal')){
-        var gA=P('Ghatkesar'), poA=P('Pocharam');
-        if(!gA || !poA) return gA?[gA]:(poA?[poA]:[]);
-        return [Math.hypot(lat-poA.lat,lng-poA.lng) < Math.hypot(lat-gA.lat,lng-gA.lng) ? poA : gA];
-      }
-      // Outside supported pickup boundaries
-      return [];
+      var served = SERVED_PICKUP.some(function(a){ return a.boundaries.some(function(id){ return inBoundary(lat,lng,id); }); });
+      if(!served) return [];
+      return [SERVED_PICKUP.reduce(function(best,a){
+        return Math.hypot(lat-a.lat,lng-a.lng) < Math.hypot(lat-best.lat,lng-best.lng) ? a : best; })];
     } else {
       var list=SERVED_DROP;
       var matches = list.filter(function(a){
@@ -4396,7 +4348,7 @@ var qrcode = function() {
   function areaAt(which,lat,lng){ var r=areasAt(which,lat,lng); return r.length?r[0]:null; }
 
   var LOC={
-    home:{mode:'gps',lat:17.4058,lng:78.5591,label:'',set:false,outside:false,areaNames:[],selectedHubIdx:0,
+    home:{mode:'gps',lat:17.4058,lng:78.5591,label:'',set:false,outside:false,areaNames:[],selectedHubIdx:-1,
           map:null,mk:null,q:'',mlink:'',res:null,resState:'',searchSeq:0,timer:null,_viewMode:'tiles',
           _tileLayer:null,_watchdog:null,_ro:null},
     office:{mode:'gps',lat:17.4486,lng:78.3908,label:'',set:false,outside:false,areaNames:[],
@@ -4657,6 +4609,20 @@ var qrcode = function() {
     });
   }
 
+  /* Part of a zone ring that is closer to this area's centre than to any other. */
+  function areaCell(ring, area){
+    return SERVED_PICKUP.reduce(function(poly, o){
+      if(o === area) return poly;
+      function side(p){ return Math.pow(p[0]-area.lat,2)+Math.pow(p[1]-area.lng,2)-Math.pow(p[0]-o.lat,2)-Math.pow(p[1]-o.lng,2); }
+      var out = [];
+      poly.forEach(function(p,i){
+        var q = poly[(i+1)%poly.length], a = side(p), b = side(q);
+        if(a <= 0) out.push(p);
+        if((a <= 0) !== (b <= 0)){ var t = a/(a-b); out.push([p[0]+t*(q[0]-p[0]), p[1]+t*(q[1]-p[1])]); }
+      });
+      return out;
+    }, ring);
+  }
   function drawBoundaries(map,which){
     if(map._cpPolygons && map._cpPolygons.length){
       map._cpPolygons.forEach(function(p){ try{ map.removeLayer(p); }catch(e){} });
@@ -4678,73 +4644,23 @@ var qrcode = function() {
     var svgRenderer = (window.L && typeof window.L.svg === 'function') ? window.L.svg({ padding: 2.0 }) : undefined;
 
     if(which === 'home'){
-      var activeIdx = (typeof LOC.home.selectedHubIdx === 'number' && LOC.home.selectedHubIdx >= 0) ? LOC.home.selectedHubIdx : 0;
-      var activeBounds = null;
-      var allBounds = null;
-
-      SERVED_PICKUP.forEach(function(area, idx){
-        var isActive = (idx === activeIdx);
-        var strokeColor = isActive ? '#15803D' : '#16A34A';
-        var weight = isActive ? 2.6 : 1.5;
-
-        area.boundaries.forEach(function(id){
-          var b = SERVICE_BOUNDARIES[id];
-          if(!b) return;
-          b.rings.forEach(function(ring){
-            var fillPoly = window.L.polygon(ring, {
-              pane: fillPaneName,
-              renderer: svgRenderer,
-              stroke: false,
-              fillColor: '#22C55E',
-              fillOpacity: fillPaneName ? 1 : (isActive ? 0.30 : 0.22),
-              interactive: false
-            }).addTo(map);
-            map._cpPolygons.push(fillPoly);
-
-            var borderPoly = window.L.polygon(ring, {
-              renderer: svgRenderer,
-              color: strokeColor,
-              weight: weight,
-              fill: true,
-              fillColor: '#22C55E',
-              fillOpacity: 0.001,
-              interactive: true
-            }).addTo(map);
-            map._cpPolygons.push(borderPoly);
-
-            if(typeof borderPoly.getBounds === 'function' && window.L.latLngBounds){
-              var bds = borderPoly.getBounds();
-              if(!allBounds) allBounds = window.L.latLngBounds(bds.getSouthWest(), bds.getNorthEast());
-              else allBounds.extend(bds);
-              if(isActive){
-                if(!activeBounds) activeBounds = window.L.latLngBounds(bds.getSouthWest(), bds.getNorthEast());
-                else activeBounds.extend(bds);
-              }
-            }
-
-            if(typeof borderPoly.on === 'function'){
-              borderPoly.on('click', function(ev){
-                if(idx !== activeIdx){
-                  LOC.home.selectedHubIdx = idx;
-                  var hub = FALLBACK.home[idx];
-                  setPin('home', ev.latlng.lat, ev.latlng.lng, hub ? hub[0] : area.name, 'search');
-                  show(cur);
-                } else {
-                  setPin('home', ev.latlng.lat, ev.latlng.lng, area.name, 'moved');
-                  reverseGeocode('home', ev.latlng.lat, ev.latlng.lng);
-                }
-              });
-            }
-          });
-        });
+      var sel = LOC.home.set ? LOC.home.areaNames[0] : null;
+      var rings = {}, fit = null;
+      SERVED_PICKUP.forEach(function(a){ a.boundaries.forEach(function(id){
+        if(SERVICE_BOUNDARIES[id]) rings[id] = SERVICE_BOUNDARIES[id].rings; }); });
+      SERVED_PICKUP.forEach(function(area){
+        if(sel && area.name !== sel) return;
+        Object.keys(rings).forEach(function(id){ rings[id].forEach(function(ring){
+          var cell = areaCell(ring, area);
+          if(cell.length < 3) return;
+          var poly = window.L.polygon(cell, { renderer: svgRenderer, color:'#15803D', weight: sel ? 2 : 0.8,
+            fillColor:'#22C55E', fillOpacity:0.28, interactive:false }).addTo(map);
+          map._cpPolygons.push(poly);
+          if(!fit) fit = window.L.latLngBounds(poly.getBounds().getSouthWest(), poly.getBounds().getNorthEast());
+          else fit.extend(poly.getBounds());
+        }); });
       });
-
-      var fitTarget = (LOC.home.set || LOC.home.outside) ? activeBounds : (allBounds || activeBounds);
-      if(fitTarget && typeof fitTarget.isValid === 'function' && fitTarget.isValid() && typeof map.fitBounds === 'function'){
-        try{
-          map.fitBounds(fitTarget, { padding: [22, 22], maxZoom: (LOC.home.set ? 15 : 13) });
-        }catch(e){}
-      }
+      if(fit) try{ map.fitBounds(fit, { padding:[22,22], maxZoom:15, animate:false }); }catch(e){}
     } else {
       var ids={};
       SERVED_DROP.forEach(function(a){ a.boundaries.forEach(function(id){ ids[id]=1; }); });
@@ -4982,7 +4898,7 @@ var qrcode = function() {
 
     if(which==='home'){
       if(as.length){
-        var matchIdx = SERVED_PICKUP.findIndex(function(sp){ return sp.name === as[0].name; });
+        var matchIdx = FALLBACK.home.findIndex(function(h){ return h[0] === as[0].name; });
         if(matchIdx !== -1) L.selectedHubIdx = matchIdx;
       } else {
         L.selectedHubIdx = -1;
@@ -5690,7 +5606,13 @@ var qrcode = function() {
   --------------------------------------------------------------- */
   function liveCab(){
     var S0 = window.RIDER_STATUS;
-    return (S0 && S0.cabs && S0.cabs.length) ? S0.cabs[0] : null;
+    var list = ((S0 && S0.cabs) || []).filter(function(c){ return String(c.cabStatus||'').toLowerCase() !== 'dismissed'; });
+    /* A rider can have a morning and an evening cab: show the next one still to run. */
+    var now = new Date().getHours()*60 + new Date().getMinutes();
+    function at(c){ var m = String(c.time||'').match(/(\d{1,2}):(\d{2})\s*([AP]M)?/i); if(!m) return 9999;
+      var hr = +m[1]; if(m[3]) hr = hr%12 + (/p/i.test(m[3]) ? 12 : 0); return hr*60 + (+m[2]); }
+    list.sort(function(a,b){ return at(a) - at(b); });
+    return list.filter(function(c){ return at(c) + 90 >= now; })[0] || list[0] || null;
   }
   function liveAllot(){ var c = liveCab(); return c ? c.allotment : null; }
   function driverPhone(){
@@ -5803,7 +5725,7 @@ var qrcode = function() {
 
   function rideHtml(st){
     var h='<div class="guide"><span id="slot"></span><span class="bubble r">'+RIDE_MOOD[st][1]+'</span></div>';
-    var rc=(window.RIDER_STATUS&&window.RIDER_STATUS.cabs&&window.RIDER_STATUS.cabs.length)?window.RIDER_STATUS.cabs[0]:null;
+    var rc=liveCab();
     var al=rc?rc.allotment:null;
     var rTime = (rc && rc.time) ? rc.time : '';
     var homeTxt = (LOC.home && (LOC.home.name || LOC.home.label)) || '';
@@ -7744,6 +7666,35 @@ var PAYPOLL=null;
 function payPollStop(){ if(PAYPOLL){ clearInterval(PAYPOLL); PAYPOLL=null; } }
 function epOk(){ var ep=window.CP_ENDPOINT; return !!(ep && /^https:\/\/script\.google\.com\//.test(ep)); }
 var PENDING_STAGE='checking';
+function markBooked(){
+  if(window.BOOKED) return;
+  window.BOOKED=true;
+  try{ history.pushState({booked:1},''); }catch(e){}
+}
+function askLeave(){
+  if(document.getElementById('leaveBox')) return;
+  var d=document.createElement('div');
+  d.id='leaveBox';
+  d.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px';
+  d.innerHTML='<div role="dialog" aria-modal="true" style="background:#fff;color:#252329;border-radius:14px;padding:20px;max-width:340px;width:100%">'+
+    '<b style="font-size:16px">Are you sure you want to leave and start again?</b>'+
+    '<p style="font-size:13.5px">Your data is already saved. Starting again makes a new booking.</p>'+
+    '<button type="button" class="btn" id="leaveYes">Sure</button>'+
+    '<button type="button" class="btn2" id="leaveNo" style="margin-top:8px">Cancel</button></div>';
+  document.body.appendChild(d);
+  document.getElementById('leaveNo').onclick=function(){ d.remove(); };
+  document.getElementById('leaveYes').onclick=function(){
+    clearPending();
+    try{ localStorage.removeItem('cp.paid'); }catch(e){}
+    history.replaceState(null,'',location.pathname+location.search);
+    location.reload();
+  };
+}
+window.addEventListener('popstate',function(){
+  if(!window.BOOKED) return;
+  try{ history.pushState({booked:1},''); }catch(e){}
+  askLeave();
+});
 function savePending(stage){
   try{ localStorage.setItem('cp.pending',JSON.stringify({
     stage:stage||'checking',REF:REF,PAY:PAY,tripWay:tripWay,seater:seater,seatPick:seatPick,seatPickPM:seatPickPM,DAYSEL:DAYSEL,SD:SD,OTH:OTH,TIMES:TIMES,EX:EX,
@@ -7753,7 +7704,7 @@ function savePending(stage){
 function clearPending(){ try{ localStorage.removeItem('cp.pending'); }catch(e){} }
 function restorePending(){
   try{
-    var o=JSON.parse(localStorage.getItem('cp.pending')||'null'); if(!o||!o.REF||!o.REF.id||!o.PAY) return false; PENDING_STAGE=o.stage||'checking';
+    var o=JSON.parse(localStorage.getItem('cp.pending')||localStorage.getItem('cp.paid')||'null'); if(!o||!o.REF||!o.REF.id||!o.PAY) return false; PENDING_STAGE=o.stage||'checking'; markBooked();
     REF=o.REF;PAY=o.PAY;tripWay=o.tripWay;seater=o.seater;seatPick=o.seatPick;seatPickPM=o.seatPickPM;DAYSEL=o.DAYSEL||DAYSEL;if(o.SD)SD=o.SD;if(o.OTH)OTH=o.OTH;TIMES=o.TIMES;EX=o.EX;
     ['home','office'].forEach(function(k){ var a=o[k]||{}; for(var f in a) LOC[k][f]=a[f]; });
     return true;
@@ -7816,7 +7767,7 @@ function updateRiderFromStatus(j){
   /* Keep the ride screen in step with what the sheet says: a rider who checked
      in on their phone and then reloaded must still be shown as in the cab. */
   try{ if(j && j.rideState && typeof window.cpSetRideState === 'function') window.cpSetRideState(j.rideState); }catch(e){}
-  var pStatus = (j.pay && typeof j.pay === 'object') ? j.pay.status : j.pay;
+  var pStatus = ((j.pay && typeof j.pay === 'object') ? j.pay.status : j.pay) || j.status;
   var tabNow = (typeof SCREENS !== 'undefined' && SCREENS[cur]) ? SCREENS[cur].tab : '';
   if(tabNow === 'Ride Day' || tabNow === 'Today' || tabNow === 'Share trip'){
     if(changed) show(cur);
@@ -7847,9 +7798,12 @@ function updateRiderFromStatus(j){
   }
   if(pStatus === 'verified'){
     payPollStop();
+    savePending('paid');
+    try{ localStorage.setItem('cp.paid',localStorage.getItem('cp.pending')); }catch(e){}
     clearPending();
-    show(byTab('11 All set'));
-  } else if(pStatus === 'rejected'){
+    markBooked();
+    show(byTab('Today'));
+  } else if(pStatus === 'rejected' && !(PAY.rejected && tabNow === 'Pay UTR')){
     payPollStop();
     PAY.rejected = true;
     savePending('utr');
@@ -7938,8 +7892,17 @@ function pollRiderStatus(){
       : 'fn=payStatus&ref=' + encodeURIComponent(curRef.id)) +
     '&t=' + Date.now();
 
-  return fetch(url)
-    .then(function(r){ return r.json(); })
+  function get(u){ return fetch(u).then(function(r){ return r.json(); }).catch(function(){ return null; }); }
+  return get(url)
+    .then(function(j){
+      if(j && j.ok && j.pay) return j;
+      return get(ep+(ep.indexOf('?')<0?'?':'&')+'fn=payStatus&ref='+encodeURIComponent(curRef.id)+'&t='+Date.now())
+        .then(function(p){
+          if(!p || !p.ok) return j;
+          if(!j || !j.ok) return p;
+          j.pay=p.status; return j;
+        });
+    })
     .then(function(j){
       updateRiderFromStatus(j);
       return j;
@@ -8094,6 +8057,24 @@ function tmDayRow(k,arr){
     return '<button type="button" class="chipday'+(arr.indexOf(i)>-1?' on':'')+'" data-cp="tmday" data-tk="'+k+'" data-d="'+i+'" aria-pressed="'+(arr.indexOf(i)>-1)+'" aria-label="'+DAYFULL[i]+'">'+l+'</button>';}).join('')+'</div>';
 }
 
+function timeSelect(k){
+  var groups=[['Early morning',240,450],['Morning',480,690],['Afternoon',720,990],['Evening',1020,1230],['Night',1260,1410],['Midnight',0,210]];
+  var cur=TIMES[k]?'':((CIRC[k]&&CIRC[k].time)||'');
+  return '<select class="tx" data-timesel="'+k+'" style="display:block;width:100%;margin-top:5px"><option value="">Choose a time</option>'+
+    groups.map(function(g){
+      var o='';
+      for(var m=g[1];m<=g[2];m+=30){
+        var v=('0'+Math.floor(m/60)).slice(-2)+':'+(m%60?'30':'00');
+        o+='<option value="'+v+'"'+(v===cur?' selected':'')+'>'+t12(m)+'</option>';
+      }
+      return '<optgroup label="'+g[0]+'">'+o+'</optgroup>';
+    }).join('')+'</select>';
+}
+document.addEventListener('change',function(e){
+  var k=e.target.getAttribute&&e.target.getAttribute('data-timesel');
+  if(!k) return;
+  CIRC[k].time=e.target.value; TIMES[k]=''; tmErr(''); tmRefresh();
+});
 function tmStd(k,title,opts){
   var isReach = (k === 'reach');
   var chosen = TIMES[k];
@@ -8112,15 +8093,8 @@ function tmStd(k,title,opts){
         return '<button type="button" class="chip' + (chosen === o ? ' on' : '') + '" data-cp="tmchip" data-tk="' + k + '" data-v="' + o + '" style="font-size:13px;padding:7px 12px;font-weight:700">' + fmt(o) + '</button>';
       }).join('') +
     '</div>' +
-    '<div style="margin-top:9px">' +
-      '<button type="button" class="chip' + (CIRC[k].open ? ' on' : '') + '" data-circ-tog="' + k + '" style="border-style:dashed;font-size:12px;padding:6px 12px;font-weight:700">' +
-        (CIRC[k].open ? '− Close other timings' : '+ Other timings (Circular slider)') +
-      '</button>' +
-    '</div>';
-
-  if (CIRC[k].open) {
-    h += renderCircularSlider(k);
-  }
+    '<label style="display:block;margin-top:11px;font-size:12px;font-weight:700;color:var(--ink-2)">Other timings' +
+      timeSelect(k) + '</label>';
 
   if (activeTime) {
     h += '<div style="font-size:12px;font-weight:700;color:var(--ink-2);margin-top:14px">Days for this timing (' + (isReach ? 'Morning' : 'Evening') + '):</div>' + tmDayRow(k, SD[k]);
@@ -8132,7 +8106,7 @@ function tmBody(){
   var sets = activeSets();
   var n = sets.length;
   var h = '<div class="note" style="margin-top:2px"><b>' + n + ' of ' + TM_MAX + ' timings chosen.</b> ' +
-    (n === 0 ? 'Pick when you reach and leave office, or select other timings using the circular sliders.' : (n === 1 ? 'You can add an evening return, or continue with morning only.' : 'Both morning and evening selected. Untick one to travel single direction.')) + '</div>';
+    (n === 0 ? 'Pick when you reach and leave office, or choose another time from the list.' : (n === 1 ? 'You can add an evening return, or continue with morning only.' : 'Both morning and evening selected. Untick one to travel single direction.')) + '</div>';
   h += tmStd('reach', 'Reach Office By', ['08:30', '09:00', '09:30', '10:00']);
   h += tmStd('leave', 'Leave Office At', ['17:30', '18:00', '18:30', '19:00']);
   return h;
@@ -8177,7 +8151,7 @@ function renderWait(){
   var key=shortArea('home')||'your area';
   var n=WAITCOUNT[key]||1;
   if(!REF.id && REF.phone){
-    REF.id = ((REF.name||'PASS').replace(/[^A-Za-z]/g,'').slice(0,4).toUpperCase()+'XXXX').slice(0,4) + (REF.phone.slice(-4)||'0000');
+    REF.id = ((REF.name||'PASS').replace(/[^A-Za-z]/g,'').slice(0,4).toUpperCase()+'XXXX').slice(0,4) + (REF.phone.slice(-4)||'0000')+Math.random().toString(36).slice(2,5).toUpperCase();
   }
   var riderRefId = REF.id || 'FEFE1210';
   var h='<div class="fullhd"><span id="slot"></span>'+
@@ -8495,7 +8469,8 @@ document.addEventListener('click',function(e){if(e.target.closest('#pick1 button
 document.addEventListener('click',function(e){
   var bb=e.target.closest('#backBtn');
   if(bb){
-    if(cur > 0) show(cur - 1);
+    if(window.BOOKED) askLeave();
+    else if(cur > 0) show(cur - 1);
     return;
   }
   var b=e.target.closest('#screen button.btn');if(!b||b.disabled)return;
@@ -8523,7 +8498,7 @@ document.addEventListener('click',function(e){
     REF.name = cleanName;
     if(errEl) errEl.style.display = 'none';
     if(!REF.id){
-      REF.id = (REF.name.replace(/[^A-Za-z]/g,'').slice(0,4).toUpperCase()+'XXXX').slice(0,4) + REF.phone.slice(-4);
+      REF.id = (REF.name.replace(/[^A-Za-z]/g,'').slice(0,4).toUpperCase()+'XXXX').slice(0,4) + REF.phone.slice(-4)+Math.random().toString(36).slice(2,5).toUpperCase();
     }
     /* The rider only moves on once the office sheet has confirmed the write.
        A second tap while the first is in flight is ignored, so one rider cannot be
@@ -8600,7 +8575,7 @@ document.addEventListener('click',function(e){
     syncWay(); sync('timings'); return show(byTab('5 Price'));
   }
 
-  if(tab==='5 Price'){RUN=true;sync('filling');return show(byTab('6 Filling up'));}
+  if(tab==='5 Price'){RUN=true;sync('filling');markBooked();return show(byTab('6 Filling up'));}
 
   // STEP 6 VALIDATION: Registered company, office serviced, pickup serviced, emergency contact
   if(tab==='6 Filling up'){
@@ -8806,7 +8781,7 @@ document.addEventListener('input',function(e){
     var a=pf.dataset.payflow;
     if(a==='start'){ if(PM==='card') PM='upi'; savePending('utr'); return show(byTab({upi:'Pay UPI',bank:'Pay Bank'}[PM])); }
     if(a==='utr'){ savePending('utr'); return show(byTab('Pay UTR')); }
-    if(a==='upiapp'){ savePending('utr'); window.location.href=upiLink(); return; }
+    if(a==='upiapp'){ savePending('utr'); var sch={gpay:'tez://upi/pay?',phonepe:'phonepe://pay?',paytm:'paytmmp://pay?'}[pf.dataset.app]; window.location.href=sch?upiLink().replace('upi://pay?',sch):upiLink(); return; }
     if(a==='upisw'){ PM='upi'; return show(byTab('Pay UPI')); }
     if(a==='utrgo'){ if(utrOk(PAY.utr)){ PAY.rejected=false; sync('checking'); savePending('checking'); return show(byTab('10 Checking')); } return; }
     if(a==='card'){ sync('paid'); return show(byTab('Pay waiting')); }
@@ -8823,7 +8798,7 @@ document.addEventListener('input',function(e){
     return null;
   }
   var initStep = readHash();
-  if(initStep == null && restorePending()) initStep = byTab(PENDING_STAGE==='utr'?'Pay UTR':'10 Checking');
+  if(initStep == null && restorePending()) initStep = byTab(PENDING_STAGE==='paid'?'Today':PENDING_STAGE==='utr'?'Pay UTR':'10 Checking');
   show(initStep != null ? initStep : 0);
   if(typeof window !== 'undefined' && window.addEventListener){
     window.addEventListener('hashchange', function(){
