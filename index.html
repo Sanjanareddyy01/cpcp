@@ -5683,6 +5683,65 @@ var qrcode = function() {
       '<span style="font-size:11px;font-weight:700;color:var(--ink-3);letter-spacing:.04em">OFF</span></div>';
   }
 
+  /* ===== Live cab: data read from the driver's tracking page ===== */
+  var LT=null, LTMAP=null;
+  function ltDone(s){ return /done|complet|picked|dropped|skip|absent|no.?show/i.test(s); }
+  function ltLoad(){
+    var al=liveAllot(), url=al&&al.trackUrl;
+    if(!url || !window.REF || !REF.id || !window.CP_ENDPOINT || !document.querySelector('#screen [data-track]')) return;
+    var ep=window.CP_ENDPOINT;
+    fetch(ep+(ep.indexOf('?')<0?'?':'&')+'fn=liveTrack&ref='+encodeURIComponent(REF.id)+'&phone='+encodeURIComponent(REF.phone)+'&url='+encodeURIComponent(url))
+      .then(function(r){ return r.json(); }).then(function(j){
+        if(!j.ok) return;
+        j.src=url; var changed=JSON.stringify(j)!==JSON.stringify(LT); LT=j;
+        if(changed){ show(cur); ltDraw(); }
+      }).catch(function(){});
+  }
+  function liveBox(al){
+    if(!LT || !al || LT.src!==al.trackUrl) return '';
+    var next=0; while(next<LT.pickups.length && ltDone(LT.pickups[next].status)) next++;
+    var away=LT.mine-next, title='Your cab is on the way', sub='Updated '+(LT.updated||'recently');
+    if(!LT.fresh){ title='Cab location is not live'; sub='Last seen '+(LT.updated||'earlier'); }
+    else if(LT.mine>=0 && away>=0){
+      title=away===0?'Your stop is next':'Your cab is '+away+' stop'+(away>1?'s':'')+' away';
+      var km=0, at=[LT.lat,LT.lng];
+      for(var i=next;i<=LT.mine;i++){ var p=LT.pickups[i].pt; if(!p||!at[0]) { km=null; break; } km+=kmBetween(at[0],at[1],p[0],p[1]); at=p; }
+      if(km!==null) sub='About '+Math.max(1,Math.round(km*1.4/22*60))+' minutes to '+LT.pickups[LT.mine].name+' \u00b7 '+sub;
+    }
+    var rows=LT.pickups.concat(LT.drops).map(function(s,i){
+      var me=i===LT.mine, done=ltDone(s.status), now=/progress/i.test(s.status);
+      return '<div style="display:flex;gap:10px;padding:7px 0;align-items:flex-start"><span style="flex:0 0 11px;height:11px;margin-top:4px;border-radius:50%;border:2px solid '+
+        (me||now?'#E8353B':'#bbb')+';background:'+(now?'#E8353B':done?'#bbb':'#fff')+'"></span><div style="flex:1"><b'+(me?' style="color:#E8353B"':'')+'>'+esc(s.name)+'</b><div style="font-size:11px;opacity:.65">'+
+        (me?'You get in here':(i<LT.pickups.length?'Pickup':'Drop'))+'</div></div><span style="font-size:11px;opacity:.65">'+esc(s.status)+'</span></div>';
+    }).join('');
+    return '<div class="eta" style="background:#2F3443;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:8px"><div><b>'+esc(title)+
+      '</b><span style="display:block;opacity:.75;margin-top:2px">'+esc(sub)+'</span></div>'+(LT.fresh?'<span style="font-size:11px;font-weight:700">LIVE</span>':'')+'</div>'+
+      '<div style="margin-top:8px">'+rows+'</div>';
+  }
+  function ltDraw(){
+    var el=document.getElementById('ltMap'); if(!el || !LT || !LT.lat || !window.L) return;
+    if(!LTMAP || LTMAP.getContainer()!==el){
+      LTMAP=window.L.map(el).setView([LT.lat,LT.lng],14);
+      window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'\u00a9 OpenStreetMap'}).addTo(LTMAP);
+      LTMAP.cpLayer=window.L.layerGroup().addTo(LTMAP);
+    }
+    var g=LTMAP.cpLayer; g.clearLayers();
+    window.L.polyline(LT.trail,{color:'#2563EB',weight:4}).addTo(g);
+    LT.pickups.concat(LT.drops).forEach(function(s){ if(s.pt) window.L.circleMarker(s.pt,{radius:6,color:'#15803D'}).bindTooltip(esc(s.name)).addTo(g); });
+    window.L.circleMarker([LT.lat,LT.lng],{radius:10,color:'#fff',weight:3,fillColor:'#E8353B',fillOpacity:1}).bindTooltip('Cab').addTo(g);
+    LTMAP.panTo([LT.lat,LT.lng]);
+    setTimeout(function(){ if(LTMAP) LTMAP.invalidateSize(); },200);
+  }
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('#screen [data-track]');
+    if(!a || !LT || !LT.lat || LT.src!==a.getAttribute('href')) return;
+    e.preventDefault();
+    cpOpenModal(LT.fresh?'Your cab, live':'Last seen '+LT.updated,'<div id="ltMap" style="height:55vh;min-height:280px"></div>');
+    ltDraw();
+  });
+  setInterval(ltLoad,30000);
+  new MutationObserver(function(){ if(!LT) ltLoad(); }).observe($('screen'),{childList:true});
+
   function rideHtml(st){
     var h='<div class="guide"><span id="slot"></span><span class="bubble r">'+RIDE_MOOD[st][1]+'</span></div>';
     var rc=liveCab();
@@ -5713,7 +5772,7 @@ var qrcode = function() {
        '<span style="font-size:12px;color:var(--ink-3)">Assigned seat stays consistent on your selected days.</span></div></div></div>';
     if(st==='onride') h+='<div class="okbar"><span class="dot">\u2713</span><div><b>Checked in at ' + rTime + '</b><span>Manual check-in recorded. Automated hardware GPS check-in activates in Phase 2.</span></div></div>';
     if(st==='done') h+='<div class="okbar"><span class="dot">\u2713</span><div><b>Dropped safely</b><span>Ride complete. Manual check-out recorded.</span></div></div>';
-    if(st!=='done') h+='<p class="fl" style="margin:13px 0 7px">Where your cab is</p>'+trackerHtml(st, rc, al);
+    if(st!=='done') h+='<p class="fl" style="margin:13px 0 7px">Where your cab is</p>'+(liveBox(al) || trackerHtml(st, rc, al));
     h+='<p class="fl" style="margin:13px 0 7px">Your two codes</p>'+
        '<div class="otps">'+
        (function(){
