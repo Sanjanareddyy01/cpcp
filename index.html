@@ -5576,7 +5576,8 @@ var qrcode = function() {
     function at(c){ var m = String(c.time||'').match(/(\d{1,2}):(\d{2})\s*([AP]M)?/i); if(!m) return 9999;
       var hr = +m[1]; if(m[3]) hr = hr%12 + (/p/i.test(m[3]) ? 12 : 0); return hr*60 + (+m[2]); }
     list.sort(function(a,b){ return at(a) - at(b); });
-    return list.filter(function(c){ return at(c) + 90 >= now; })[0] || list[0] || null;
+    var picked = list.filter(function(c){ return c.cabId === window.CAB_PICK; })[0];
+    return picked || list.filter(function(c){ return at(c) + 90 >= now; })[0] || list[0] || null;
   }
   function liveAllot(){ var c = liveCab(); return c ? c.allotment : null; }
   function driverPhone(){
@@ -5692,9 +5693,11 @@ var qrcode = function() {
     var ep=window.CP_ENDPOINT;
     fetch(ep+(ep.indexOf('?')<0?'?':'&')+'fn=liveTrack&ref='+encodeURIComponent(REF.id)+'&phone='+encodeURIComponent(REF.phone)+'&url='+encodeURIComponent(url))
       .then(function(r){ return r.json(); }).then(function(j){
-        if(!j.ok) return;
+        var m=document.getElementById('ltMsg');
+        if(!j.ok){ if(m) m.textContent=j.error||'Live tracking is not set up yet. Please call your driver.'; return; }
         j.src=url; var changed=JSON.stringify(j)!==JSON.stringify(LT); LT=j;
-        if(changed){ show(cur); ltDraw(); }
+        if(changed) show(cur);
+        ltDraw();
       }).catch(function(){});
   }
   function liveBox(al){
@@ -5719,7 +5722,21 @@ var qrcode = function() {
       '<div style="margin-top:8px">'+rows+'</div>';
   }
   function ltDraw(){
-    var el=document.getElementById('ltMap'); if(!el || !LT || !LT.lat || !window.L) return;
+    var el=document.getElementById('ltMap'); var al=liveAllot();
+    if(!el || !LT || !al || LT.src!==al.trackUrl || !window.L) return;
+    var m=document.getElementById('ltMsg');
+    if(m) m.textContent=!LT.lat?'The driver has not shared a location yet.':(LT.fresh?'Updated ':'Not live. Last seen ')+LT.updated;
+    if(!LT.lat) return;
+    /* Google Maps shows where the cab is now; the map under it keeps the stops and route. */
+    var gf=document.getElementById('ltGF');
+    if(!gf){
+      gf=document.createElement('iframe'); gf.id='ltGF'; gf.title='Cab location on Google Maps';
+      gf.style.cssText='width:100%;height:45vh;min-height:260px;border:0;border-radius:12px;margin-bottom:8px';
+      el.parentNode.insertBefore(gf,el);
+      el.style.height='26vh'; el.style.minHeight='170px';
+    }
+    var src='https://maps.google.com/maps?q='+LT.lat+','+LT.lng+'&z=15&output=embed';
+    if(gf.getAttribute('src')!==src) gf.setAttribute('src',src);
     if(!LTMAP || LTMAP.getContainer()!==el){
       LTMAP=window.L.map(el).setView([LT.lat,LT.lng],14);
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'\u00a9 OpenStreetMap'}).addTo(LTMAP);
@@ -5728,19 +5745,28 @@ var qrcode = function() {
     var g=LTMAP.cpLayer; g.clearLayers();
     window.L.polyline(LT.trail,{color:'#2563EB',weight:4}).addTo(g);
     LT.pickups.concat(LT.drops).forEach(function(s){ if(s.pt) window.L.circleMarker(s.pt,{radius:6,color:'#15803D'}).bindTooltip(esc(s.name)).addTo(g); });
+    var gm=document.getElementById('ltG');
+    if(!gm){ gm=document.createElement('a'); gm.id='ltG'; gm.className='btn2'; gm.target='_blank'; gm.rel='noopener noreferrer'; gm.textContent='Open cab in Google Maps';
+      gm.style.cssText='display:block;text-align:center;text-decoration:none;margin-top:8px'; el.parentNode.appendChild(gm); }
+    gm.href='https://www.google.com/maps?q='+LT.lat+','+LT.lng;
     window.L.circleMarker([LT.lat,LT.lng],{radius:10,color:'#fff',weight:3,fillColor:'#E8353B',fillOpacity:1}).bindTooltip('Cab').addTo(g);
     LTMAP.panTo([LT.lat,LT.lng]);
     setTimeout(function(){ if(LTMAP) LTMAP.invalidateSize(); },200);
   }
   document.addEventListener('click',function(e){
     var a=e.target.closest&&e.target.closest('#screen [data-track]');
-    if(!a || !LT || !LT.lat || LT.src!==a.getAttribute('href')) return;
+    if(!a || !/\/track\//.test(a.getAttribute('href')||'')) return;
     e.preventDefault();
-    cpOpenModal(LT.fresh?'Your cab, live':'Last seen '+LT.updated,'<div id="ltMap" style="height:55vh;min-height:280px"></div>');
-    ltDraw();
+    cpOpenModal('Your cab','<p id="ltMsg" style="font-size:13px">Finding your cab\u2026</p><div id="ltMap" style="height:55vh;min-height:280px"></div>');
+    ltDraw(); ltLoad();
+  });
+  document.addEventListener('click',function(e){
+    var b=e.target.closest&&e.target.closest('#screen [data-cab]');
+    if(!b) return;
+    window.CAB_PICK=b.getAttribute('data-cab'); LT=null; show(cur); ltLoad();
   });
   setInterval(ltLoad,30000);
-  new MutationObserver(function(){ if(!LT) ltLoad(); }).observe($('screen'),{childList:true});
+  new MutationObserver(function(){ var al=liveAllot(); if(al && (!LT || LT.src!==al.trackUrl)) ltLoad(); }).observe($('screen'),{childList:true});
 
   function rideHtml(st){
     var h='<div class="guide"><span id="slot"></span><span class="bubble r">'+RIDE_MOOD[st][1]+'</span></div>';
@@ -5772,7 +5798,10 @@ var qrcode = function() {
        '<span style="font-size:12px;color:var(--ink-3)">Assigned seat stays consistent on your selected days.</span></div></div></div>';
     if(st==='onride') h+='<div class="okbar"><span class="dot">\u2713</span><div><b>Checked in at ' + rTime + '</b><span>Manual check-in recorded. Automated hardware GPS check-in activates in Phase 2.</span></div></div>';
     if(st==='done') h+='<div class="okbar"><span class="dot">\u2713</span><div><b>Dropped safely</b><span>Ride complete. Manual check-out recorded.</span></div></div>';
-    if(st!=='done') h+='<p class="fl" style="margin:13px 0 7px">Where your cab is</p>'+(liveBox(al) || trackerHtml(st, rc, al));
+    if(st!=='done') h+='<p class="fl" style="margin:13px 0 7px">Where your cab is</p>'+((window.RIDER_STATUS&&RIDER_STATUS.cabs||[]).length>1 ? RIDER_STATUS.cabs.map(function(c){
+      return '<button type="button" data-cab="'+esc(c.cabId)+'" style="margin:0 6px 8px 0;padding:6px 12px;border-radius:20px;border:1px solid #2F3443;font:inherit;font-size:12px;'+
+        (rc&&c.cabId===rc.cabId?'background:#2F3443;color:#fff':'background:#fff;color:#2F3443')+'">'+esc(c.time||c.cabId)+' cab</button>'; }).join('') : '')
+      +(liveBox(al) || trackerHtml(st, rc, al));
     h+='<p class="fl" style="margin:13px 0 7px">Your two codes</p>'+
        '<div class="otps">'+
        (function(){
@@ -7709,7 +7738,7 @@ function askLeave(){
   };
 }
 window.addEventListener('popstate',function(){
-  if(!window.BOOKED && !document.getElementById('myRef')) return;
+  if(!window.BOOKED && !document.getElementById('myPh')) return;
   try{ history.pushState({booked:1},''); }catch(e){}
   askLeave();
 });
@@ -8839,16 +8868,20 @@ document.addEventListener('input',function(e){
     sc.insertBefore(b,sc.firstChild);
   }
   function openMyRide(){
-      cpOpenModal('See my ride','<input class="tx" id="myRef" placeholder="Ref ID" autocomplete="off">'+
-        '<input class="tx" id="myPh" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit WhatsApp number" style="margin-top:8px">'+
+      cpOpenModal('See my ride',
+        '<input class="tx" id="myPh" type="tel" inputmode="numeric" maxlength="10" placeholder="10-digit WhatsApp number">'+
         '<div id="myMsg" style="font-size:13px;margin:8px 0"></div><button type="button" class="btn" id="myGo">Open</button><button type="button" class="btn2" id="myBack" style="margin-top:8px">\u2190 Back</button>');
       try{ history.pushState({lookup:1},''); }catch(e){}
       document.getElementById('myBack').onclick=askLeave;
       document.getElementById('myGo').onclick=function(){
-        var ref=document.getElementById('myRef').value.trim().toUpperCase(), ph=document.getElementById('myPh').value.replace(/\D/g,'').slice(-10);
+        var ph=document.getElementById('myPh').value.replace(/\D/g,'').slice(-10);
         var msg=document.getElementById('myMsg');
-        if(!ref||ph.length<10){ msg.textContent='Enter your Ref ID and 10-digit number.'; return; }
-        msg.textContent='Checking\u2026'; REF.id=ref; REF.phone=ph; window.LOOKUP=true;
+        if(ph.length<10){ msg.textContent='Enter your 10-digit number.'; return; }
+        msg.textContent='Checking\u2026';
+        var ep=window.CP_ENDPOINT;
+        fetch(ep+(ep.indexOf('?')<0?'?':'&')+'fn=rideByPhone&phone='+ph).then(function(r){ return r.json(); }).then(function(f){
+        if(!f.ok){ msg.textContent=f.error||'No booking found for this number.'; return; }
+        REF.id=f.ref; REF.phone=ph; window.LOOKUP=true;
         pollRiderStatus().then(function(j){
           window.LOOKUP=false;
           if(!j||!j.ok||!Array.isArray(j.cabs)){ msg.textContent=(j&&j.error)||'Could not check your booking. Try again.'; return; }
@@ -8860,6 +8893,7 @@ document.addEventListener('input',function(e){
           clearPending(); markBooked(); cpCloseModal();
           show(byTab('Today'));
         });
+        }).catch(function(){ msg.textContent='Could not check your booking. Try again.'; });
       };
     }
   new MutationObserver(addSignIn).observe($('screen'),{childList:true});
