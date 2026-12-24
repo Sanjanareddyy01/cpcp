@@ -8100,9 +8100,15 @@ function gmapsOne(name){
 
 /* ---------- paint ---------- */
 /* ===== Fleet PDF: an editable COPY of pools and cabs. Nothing here writes to the sheet. ===== */
-var FD=null, FDKEY='cp.fleetDoc3', FDOPEN='', FDMSG='';
+var FD=null, FDKEY='cp.fleetDoc3', FDOPEN='', FDMSG='', FDQ='', FDFOLD={};
 function fdSave(){ try{ localStorage.setItem(FDKEY,JSON.stringify(FD)); }catch(e){} }
-function fdRider(id){ var u=cus(id)||{}; return {nm:u.nm||id, ph:u.ph||'', pickup:u.home||'', drop:u.office||''}; }
+function fdRider(id,x){
+  var u=cus(id)||{}, l=u.legs||{}, a=l.login||{}, b=l.logout||{}, e=u.ec||{};
+  function t(v){ return Array.isArray(v)?v.join(', '):(v||'-'); }
+  return {nm:u.nm||id, ph:u.ph||'', pickup:u.home||'', drop:u.office||'',
+    info:[['Ref',id],['Seat',(x&&x.seat)||'-'],['Office login',t(a.at)],['Office logout',t(b.at)],['Days',t(a.days||b.days)],
+      ['Payment',x?(x.st||'-'):'not started'],['UTR',(x&&x.utr)||'-'],['Emergency',(e.nm||'-')+' '+(e.ph||'')]]};
+}
 function fdUnits(){
   var out=[], used={};
   CABS.forEach(function(c){
@@ -8110,7 +8116,8 @@ function fdUnits(){
     used[c.pool]=1;
     var s=sched(c.id)||{}, d=DRIVERS.filter(function(x){return x.id===s.drv;})[0]||{}, v=fv(s.veh)||{};
     out.push({id:c.id, title:c.id, leg:c.leg, time:c.at||'', route:c.route||c.venue||'', driver:d.nm||s.drv||'', phone:d.ph||'',
-      plate:v.plate||d.ownPlate||s.veh||'', fleet:d.fleet||'', email:d.fleetEmail||'', riders:(c.pay||[]).map(function(x){return fdRider(x.cus);})});
+      plate:v.plate||d.ownPlate||s.veh||'', fleet:d.fleet||'', email:d.fleetEmail||'', riders:(c.pay||[]).map(function(x){return fdRider(x.cus,x);}),
+      info:[['Pool',c.pool||'-'],['Seats',c.seater||'-'],['Price per rider',c.price||'-'],['Starts',s.start?fmtDate(s.start):'Not set'],['Ends',s.end?fmtDate(s.end):'Not set']]});
   });
   POOLS.forEach(function(p){
     if(used[p.id]) return;
@@ -8164,20 +8171,45 @@ function fdLoad(){
 var FDF=[['time','Time'],['route','Route'],['driver','Driver'],['phone','Driver phone'],['plate','Vehicle']];
 function fdIn(path,val,ph){ return '<input data-fdp="'+path+'" value="'+esc(val)+'" placeholder="'+ph+'" style="padding:6px;border:1px solid #ccd;border-radius:6px;min-width:0;width:100%">'; }
 function fdBtn(act,label,i,j,n,cls){ return '<button type="button" class="bt sm '+(cls||'')+'" data-fd="'+act+'" data-i="'+i+'" data-j="'+j+'" data-n="'+n+'">'+label+'</button>'; }
+function fdInfo(list){ return (list||[]).map(function(k){ return '<span style="opacity:.6">'+esc(k[0])+':</span> '+esc(k[1]); }).join(' &nbsp;·&nbsp; '); }
+function fdDetails(u){
+  return '<div style="font-size:12px;margin:6px 0">'+fdInfo(u.info)+'<br><span style="opacity:.6">Driver phone:</span> '+esc(u.phone||'-')+'</div>'+
+    u.riders.map(function(r){
+      var from=u.leg==='logout'?r.drop:r.pickup, to=u.leg==='logout'?r.pickup:r.drop;
+      return '<div style="background:#f6f7fb;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:12px;line-height:1.7"><b>'+esc(r.nm)+'</b> · '+esc(r.ph)+
+        '<br>Pickup: '+esc(from)+'<br>Drop: '+esc(to)+'<br>'+fdInfo(r.info)+'</div>';
+    }).join('');
+}
+/* Filters what is on screen without redrawing, so typing is not interrupted. */
+function fdFilter(){
+  var q=FDQ.trim().toLowerCase(), any=false;
+  document.querySelectorAll('#fdoc [data-owner]').forEach(function(card){
+    var name=card.getAttribute('data-owner'), own=name.toLowerCase().indexOf(q)>=0, hits=0;
+    card.querySelectorAll('[data-cabid]').forEach(function(row){
+      var m=!q||own||row.getAttribute('data-cabid').toLowerCase().indexOf(q)>=0; row.style.display=m?'':'none'; if(m) hits++;
+    });
+    var show=!q||own||hits>0; card.style.display=show?'':'none'; if(show) any=true;
+    var body=card.querySelector('[data-body]'); body.style.display=(q?show:FDFOLD[name])?'':'none';
+  });
+  var none=document.getElementById('fdnone'); if(none) none.style.display=any?'none':'';
+}
 function SCRpdf(){
   fdLoad();
-  var h='<div id="fdoc"><div style="display:flex;gap:8px;align-items:center;margin:12px 0;flex-wrap:wrap">'+fdBtn('add','+ Fleet owner')+fdBtn('reset','Reset')+
+  setTimeout(fdFilter,0);
+  var h='<div id="fdoc"><input id="fdq" type="search" value="'+esc(FDQ)+'" placeholder="Search by cab ID or fleet owner name" style="width:100%;box-sizing:border-box;padding:12px 16px;border:1px solid #d5d8e6;border-radius:12px;font:inherit;margin-top:12px">'+
+    '<div id="fdnone" style="display:none;padding:16px;opacity:.6">No cab or fleet owner matches.</div><div style="display:flex;gap:8px;align-items:center;margin:12px 0;flex-wrap:wrap">'+fdBtn('add','+ Fleet owner')+fdBtn('reset','Reset')+
     '<span style="font-size:13px;color:#a33">'+esc(FDMSG)+'</span></div>';
   FD.fleets.forEach(function(f,i){
     var un=f.name===FD_NONE;
-    h+='<div style="background:#fff;border:1px solid #dde;border-radius:12px;padding:12px 14px;margin-bottom:12px">'+
+    h+='<div data-owner="'+esc(f.name)+'" style="background:#fff;border:1px solid #e1e3ee;border-left:5px solid '+(un?'#b9bccb':'#6d4ae0')+';border-radius:14px;padding:14px 16px;margin-bottom:12px;box-shadow:0 2px 8px rgba(30,30,70,.05)">'+
       '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+      '<button type="button" class="bt sm" data-fd="fold" data-i="'+i+'" aria-expanded="'+!!FDFOLD[f.name]+'" title="Show cabs">'+(FDFOLD[f.name]?'▲':'▼')+'</button>'+
       (un?'<b style="flex:1">'+FD_NONE+' ('+f.units.length+')</b>':
         '<div style="flex:1;min-width:150px">'+fdIn(i+'.name',f.name,'Owner name')+'</div><div style="flex:1;min-width:170px">'+fdIn(i+'.email',f.email,'Owner email')+'</div><span style="font-size:12px">'+f.units.length+' cabs</span>')+
-      fdBtn('pdf','PDF',i)+(un?'':fdBtn('mail','Email',i,0,0,'pri')+fdBtn('drop','Delete',i))+'</div>';
+      fdBtn('pdf','PDF',i)+(un?'':fdBtn('mail','Email',i,0,0,'pri')+fdBtn('drop','Delete',i))+'</div><div data-body style="display:'+(FDFOLD[f.name]?'':'none')+'">'+(f.units.length?'':'<p style="opacity:.6;font-size:13px">No cabs yet.</p>');
     f.units.forEach(function(u,j){
       var open=FDOPEN===u.id, p=i+'.units.'+j+'.';
-      h+='<div style="border-top:1px solid #eee;margin-top:10px;padding-top:8px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
+      h+='<div data-cabid="'+esc(u.id+' '+u.title)+'" style="border-top:1px solid #eee;margin-top:12px;padding-top:10px"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+
         '<div style="flex:1;min-width:220px;font-size:13px"><b>'+esc(u.title)+'</b> · '+esc(u.time)+' · '+esc(u.route)+
         '<div style="opacity:.65">'+esc(u.driver||'Driver not allotted')+' · '+esc(u.plate||'Vehicle not allotted')+' · '+u.riders.length+' riders</div></div>'+
         '<select data-fdmove="'+i+'.'+j+'" title="Move to fleet">'+FD.fleets.map(function(g,k){return '<option value="'+k+'"'+(k===i?' selected':'')+'>'+esc(g.name)+'</option>';}).join('')+'</select>'+
@@ -8190,9 +8222,10 @@ function SCRpdf(){
             fdIn(q+'pickup',r.pickup,'Pickup')+fdIn(q+'drop',r.drop,'Drop')+fdBtn('rider','Remove rider',i,j,n)+'</div>';
         });
       }
+      else h+=fdDetails(u);
       h+='</div>';
     });
-    h+='</div>';
+    h+='</div></div>';
   });
   return shell(h+'</div>', head('rides','Fleet PDF','Cabs are grouped by fleet owner automatically. Changes here never alter your sheet.'));
 }
@@ -8200,11 +8233,11 @@ function fdRedraw(){ if(document.activeElement) document.activeElement.blur(); p
 function fdHtml(f){
   var h='<html><body style="font-family:Arial;font-size:11px"><h2>CommutePro: '+esc(f.name)+'</h2>';
   f.units.forEach(function(u){
-    h+='<h3>'+esc(u.title+' | '+(u.leg||'')+' | '+u.time)+'</h3><p>'+esc(u.route)+'<br>Driver: '+esc(u.driver||'To be allotted')+' '+esc(u.phone)+'<br>Vehicle: '+esc(u.plate||'To be allotted')+'</p>'+
+    h+='<h3>'+esc(u.title+' | '+(u.leg||'')+' | '+u.time)+'</h3><p>'+esc(u.route)+'<br>Driver: '+esc(u.driver||'To be allotted')+' '+esc(u.phone)+'<br>Vehicle: '+esc(u.plate||'To be allotted')+'<br>'+fdInfo(u.info)+'</p>'+
       '<table border="1" cellpadding="4" style="border-collapse:collapse;width:100%"><tr><th>Rider</th><th>Phone</th><th>Pickup</th><th>Drop</th></tr>'+
       u.riders.map(function(r){
         var a=u.leg==='logout'?r.drop:r.pickup, b=u.leg==='logout'?r.pickup:r.drop;
-        return '<tr><td>'+esc(r.nm)+'</td><td>'+esc(r.ph)+'</td><td>'+esc(a)+'</td><td>'+esc(b)+'</td></tr>';
+        return '<tr><td>'+esc(r.nm)+'<br><small>'+fdInfo(r.info)+'</small></td><td>'+esc(r.ph)+'</td><td>'+esc(a)+'</td><td>'+esc(b)+'</td></tr>';
       }).join('')+'</table>';
   });
   return h+'</body></html>';
@@ -8231,6 +8264,7 @@ function fdSend(f,mail){
   }).catch(function(e){ fallback(e.message); });
 }
 document.addEventListener('input',function(e){
+  if(e.target.id==='fdq'){ FDQ=e.target.value; return fdFilter(); }
   var p=e.target.getAttribute&&e.target.getAttribute('data-fdp'); if(!p) return;
   var k=p.split('.'), o=FD.fleets; while(k.length>1) o=o[k.shift()]; o[k[0]]=e.target.value; var m=p.match(/^(\d+)\.units\.(\d+)/); if(m) FD.fleets[m[1]].units[m[2]].edited=true; fdSave();
 });
@@ -8241,6 +8275,7 @@ document.addEventListener('change',function(e){
 document.addEventListener('click',function(e){
   var b=e.target.closest&&e.target.closest('[data-fd]'); if(!b) return;
   var d=b.dataset, f=FD.fleets[d.i]; FDMSG='';
+  if(d.fd==='fold'){ FDFOLD[f.name]=!FDFOLD[f.name]; return fdRedraw(); }
   if(d.fd==='pdf'||d.fd==='mail') return fdSend(f,d.fd==='mail');
   if(d.fd==='add'){ var n=1; while(FD.fleets.some(function(x){return x.name==='Fleet Owner '+n;})) n++; FD.fleets.unshift({name:'Fleet Owner '+n,email:'',units:[]}); }
   if(d.fd==='reset'){ FD={fleets:[],removed:[]}; FDOPEN=''; fdSync(); }
