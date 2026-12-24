@@ -5694,7 +5694,7 @@ var qrcode = function() {
     fetch(ep+(ep.indexOf('?')<0?'?':'&')+'fn=liveTrack&ref='+encodeURIComponent(REF.id)+'&phone='+encodeURIComponent(REF.phone)+'&url='+encodeURIComponent(url))
       .then(function(r){ return r.json(); }).then(function(j){
         var m=document.getElementById('ltMsg');
-        if(!j.ok){ if(m) m.textContent=j.error||'Live tracking is not set up yet. Please call your driver.'; return; }
+        if(!j.ok){ if(m) m.textContent='The map is not available for this link. Open the driver\u2019s page below.'; return; }
         j.src=url; var changed=JSON.stringify(j)!==JSON.stringify(LT); LT=j;
         if(changed) show(cur);
         ltDraw();
@@ -5755,9 +5755,9 @@ var qrcode = function() {
   }
   document.addEventListener('click',function(e){
     var a=e.target.closest&&e.target.closest('#screen [data-track]');
-    if(!a || !/\/track\//.test(a.getAttribute('href')||'')) return;
+    if(!a || !/^https?:\/\//i.test(a.getAttribute('href')||'')) return;
     e.preventDefault();
-    cpOpenModal('Your cab','<p id="ltMsg" style="font-size:13px">Finding your cab\u2026</p><div id="ltMap" style="height:55vh;min-height:280px"></div>');
+    cpOpenModal('Your cab','<p id="ltMsg" style="font-size:13px">Finding your cab\u2026</p><div id="ltMap" style="height:55vh;min-height:280px"></div><a class="btn2" href="'+esc(a.getAttribute('href'))+'" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;margin-top:8px">Open driver\u2019s page</a>');
     ltDraw(); ltLoad();
   });
   document.addEventListener('click',function(e){
