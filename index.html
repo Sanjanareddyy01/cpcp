@@ -4529,7 +4529,7 @@ var qrcode = function() {
       return '<div class="geob"><div style="margin-top:7px;background:#FFF4E5;border:1.5px solid #FF9800;border-radius:10px;padding:9px 12px;color:#854D0E;font-size:12.5px;font-weight:700">⚠️ <b>Outside our service area</b><br><span style="font-weight:500">This location is outside our 5 active '+
         (which==='home'?'pickup':'drop')+' areas. Tap the button below to join the waitlist for your route and get your referral ID.</span></div></div>';
     }
-    return '<div class="geob"><div class="okbar" style="margin-top:7px"><span class="dot">✓</span><div><b>Inside '+esc((L.areaNames||[]).join(' / '))+'</b><span>We run daily pools here.</span></div></div></div>';
+    return '<div class="geob"><div class="okbar" style="margin-top:7px"><span class="dot">✓</span><div><b>Inside '+esc((L.areaNames||[]).join(' / '))+'</b><span>We run daily pools here.</span>'+(L.areaButton?'<span style="display:block;margin-top:4px"><b>Selected: '+esc(L.areaButton)+'</b>. The pin is at a central point. Zoom in and drag it to your exact spot.</span>':'')+'</div></div></div>';
   }
 
   function locHtml(which){
@@ -4596,10 +4596,10 @@ var qrcode = function() {
   /* ---------- map ---------- */
   var BLANK_TILE='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
   var TILE_SOURCES=[
-    { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', maxZoom:19,
-      attr:'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>' },
     { url:'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom:19,
-      attr:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }
+      attr:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' },
+    { url:'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', maxZoom:19,
+      attr:'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>' }
   ];
 
   function pinIcon(){
@@ -4845,6 +4845,7 @@ var qrcode = function() {
     L.lat=lat; L.lng=lng;
     if(label && label!=='home' && label!=='office') L.label=label;
 
+    L.areaButton='';
     var as=areasAt(which,lat,lng);
     L.areaNames=as.map(function(a){ return a.name; });
     L.outside=!as.length;
@@ -5102,7 +5103,7 @@ var qrcode = function() {
     /* Browsers cannot read cross-origin redirect targets. In production set window.CP_LINK_RESOLVER
        to a same-origin or CORS-enabled endpoint that returns the final URL for ?url=<short link>. */
     return new Promise(function(resolve,reject){
-      var timer=setTimeout(function(){ reject(new Error('timeout')); },8000);
+      var timer=setTimeout(function(){ reject(new Error('timeout')); },20000);
       function ok(v){ clearTimeout(timer); resolve(v); }
       function no(e){ clearTimeout(timer); reject(e||new Error('no redirect')); }
       var resolver=window.CP_LINK_RESOLVER;
@@ -5121,7 +5122,7 @@ var qrcode = function() {
         }
       }
       var ctrl=typeof AbortController!=='undefined'?new AbortController():null;
-      if(ctrl) setTimeout(function(){ try{ ctrl.abort(); }catch(e){} },7500);
+      if(ctrl) setTimeout(function(){ try{ ctrl.abort(); }catch(e){} },19000);
       fetch(u,{redirect:'follow',mode:'cors',signal:ctrl?ctrl.signal:undefined}).then(function(r){
         if(r.url && r.url!==u) ok(r.url); else no(new Error('no redirect'));
       }).catch(no);
@@ -5225,8 +5226,9 @@ var qrcode = function() {
     }
     var c=parseCoords(v);
     if(c){ applyLinkCoords(which,c[0],c[1],'From your link'); return; }
+    var found=v.match(/https?:\/\/\S+/); if(found) v=found[0];
 
-    if(/(maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)/i.test(v)){
+    if(/(share\.google|google\.[a-z.]+\/maps|maps\.google\.|maps\.app\.goo\.gl|goo\.gl\/maps|g\.co\/kgs)/i.test(v)){
       var rbtn=document.querySelector('[data-readlink="'+which+'"]');
       if(rbtn){ rbtn.disabled=true; rbtn.textContent='Reading link…'; }
       setLocErr(which,'');
@@ -8698,6 +8700,7 @@ document.addEventListener('click',function(e){
     if(qHub){
       if(qWhich === 'home') LOC.home.selectedHubIdx = qIdx;
       setPin(qWhich, qHub[1], qHub[2], qHub[0], 'search');
+      if(!LOC[qWhich].outside) LOC[qWhich].areaButton=qHub[0];
       show(cur);
       if(LOC[qWhich].outside) setLocErr(qWhich,'That place exists, but it is outside CommutePro\u2019s service area.');
     }
@@ -9487,7 +9490,7 @@ document.addEventListener('input',function(e){
     }, { passive: false });
     document.addEventListener('touchend', function(){ if (isDragging) stopDrag(); });
   }
-})();
+})();             
 </script>
 
 </body></html>

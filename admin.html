@@ -6820,7 +6820,7 @@ function syncLiveLeadsToRegs(){
         nm: r['Name'] || 'Guest',
         ph: r['WhatsApp'] || '',
         home: r['Home'] || 'Hyderabad',
-        office: r['Office'] || 'Hitech City',
+        office: oneArea(r['Office'] || 'Hitech City', r['Office pin']),
         seater: r['Seater'] ? +r['Seater'] : 4,
         loginAt: fmtSheetTime(r['Login time']) || '8:30 AM',
         loginDays: r['Days'] ? String(r['Days']).split(',').map(function(s){return s.trim();}).filter(Boolean) : ['Mon','Tue','Wed','Thu','Fri'],
@@ -6849,8 +6849,8 @@ function syncLiveLeadsToRegs(){
           nm: obj.nm,
           ph: obj.ph,
           home: obj.home,
-          office: obj.office,
-          venue: obj.office,
+          office: oneArea(obj.office,obj.officePin),
+          venue: oneArea(obj.office,obj.officePin),
           seater: obj.seater,
           /* Same reason as the other build path: scoring measures from these. */
           homePin: obj.homePin,
@@ -8099,7 +8099,7 @@ function fdSave(){ try{ localStorage.setItem(FDKEY,JSON.stringify(FD)); }catch(e
 function fdRider(id,x){
   var u=cus(id)||{}, l=u.legs||{}, a=l.login||{}, b=l.logout||{}, e=u.ec||{};
   function t(v){ return Array.isArray(v)?v.join(', '):(v||'-'); }
-  return {nm:u.nm||id, ph:u.ph||'', days:{login:t(a.days),logout:t(b.days)}, seat:(x&&x.seat)||'', pickup:u.home||'', drop:u.office||'',
+  return {nm:u.nm||id, ph:u.ph||'', days:{login:t(a.days),logout:t(b.days)}, seat:(x&&x.seat)||'', homePin:u.homePin, officePin:u.officePin, pickup:u.home||'', drop:u.office||'',
     info:[['Ref',id],['Seat',(x&&x.seat)||'-'],['Office login',t(a.at)],['Office logout',t(b.at)],['Days',t(a.days||b.days)],
       ['Payment',x?(x.st||'-'):'not started'],['UTR',(x&&x.utr)||'-'],['Emergency',(e.nm||'-')+' '+(e.ph||'')]]};
 }
@@ -8237,32 +8237,54 @@ function fdRiderDays(r,leg){
   return fdDays(d);
 }
 function fdHtml(f){
-  var cell='border:1px solid #444;padding:7px;font-size:14px';
-  function cab(u,riders){
-    var eve=u.leg==='logout';
-    return '<table style="width:100%;border-collapse:collapse;margin:0 0 14px;page-break-inside:avoid">'+
-      '<tr><td colspan="4" bgcolor="#1F2937" style="'+cell+';color:#fff;font-size:17px"><b>'+esc(u.time||'Time not set')+' &nbsp; '+(eve?'EVENING (office to home)':'MORNING (home to office)')+'</b></td></tr>'+
-      '<tr><td colspan="4" bgcolor="#FFF3C4" style="'+cell+'"><b>Car: '+esc(u.plate||'Not given yet')+'</b><br>Driver: '+esc(u.driver||'Not given yet')+' '+esc(u.phone||'')+'<br>Route: '+esc(u.route||'-')+'</td></tr>'+
-      '<tr bgcolor="#E5E7EB"><th style="'+cell+'">No.</th><th style="'+cell+'">Passenger</th><th style="'+cell+'">PICK UP from</th><th style="'+cell+'">DROP at</th></tr>'+
-      riders.map(function(r,n){
-        return '<tr><td style="'+cell+';text-align:center">'+(n+1)+'</td><td style="'+cell+'"><b>'+esc(r.nm)+'</b></td><td style="'+cell+'">'+esc(eve?r.drop:r.pickup)+'</td><td style="'+cell+'">'+esc(eve?r.pickup:r.drop)+'</td></tr>';
-      }).join('')+'</table>';
-  }
+  var c='border:1px solid #555;padding:3px 5px;font-size:11px', mid=c+';text-align:center';
   var units=f.units.slice().sort(function(x,y){ return String(x.time).localeCompare(String(y.time)); });
+  var all=[]; units.forEach(function(u){ u.riders.forEach(function(r){ all.push(fdRiderDays(r,u.leg)); }); });
+  var show=[0,1,2,3,4,5,6].filter(function(i){ return i<5||all.some(function(d){ return d[i]; }); });
+  function place(text,pin){
+    text=oneArea(text,pin);
+    var m=String(pin&&pin.lat!=null?pin.lat+','+pin.lng:pin||'').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/), approx=false, ll=m?[m[1],m[2]]:null;
+    if(!ll){ var area=String(text).split('\u00b7').pop().trim(); if(FD_POINT.indexOf(area)>=0){ ll=LL(area); approx=true; } }
+    return esc(text||'-')+(ll?' <a href="https://www.google.com/maps?q='+ll[0]+','+ll[1]+'">'+(approx?'Map (area point)':'Map')+'</a>':'');
+  }
+  function who(u){ return esc(u.time||'-')+' '+(u.leg==='logout'?'Evening':'Morning'); }
   var h='<html><head><meta charset="utf-8"></head><body style="font-family:Arial;color:#111">'+
-    '<h1 style="margin:0;font-size:22px">CommutePro: cab list for '+esc(f.name)+'</h1>';
-  FD_WEEK.forEach(function(day,i){
-    var list=units.map(function(u){ return {u:u, r:u.riders.filter(function(r){ return fdRiderDays(r,u.leg)[i]; })}; })
-      .filter(function(x){ return x.r.length; });
-    if(!list.length && i>4) return;
-    h+='<h2 style="background:#E8353B;color:#fff;padding:8px;font-size:20px;margin:18px 0 10px">'+day.toUpperCase()+' &ndash; '+(list.length?list.length+(list.length===1?' trip':' trips'):'NO CAB')+'</h2>'+
-      list.map(function(x){ return cab(x.u,x.r); }).join('');
+    '<h2 style="margin:0 0 8px">CommutePro cab list: '+esc(f.name)+'</h2>';
+  units.forEach(function(u){
+    var eve=u.leg==='logout';
+    h+='<table style="width:100%;border-collapse:collapse;margin:0 0 12px;page-break-inside:avoid">'+
+      '<tr><td colspan="'+(3+show.length)+'" bgcolor="#FFF3C4" style="'+c+';font-size:13px"><b>'+who(u)+' | Car: '+esc(u.plate||'Not given')+' | Driver: '+esc(u.driver||'Not given')+' '+esc(u.phone||'')+'</b></td></tr>'+
+      '<tr bgcolor="#E5E7EB"><th style="'+c+'">Passenger</th><th style="'+c+'">PICK UP</th><th style="'+c+'">DROP</th>'+
+      show.map(function(i){ return '<th style="'+mid+'">'+FD_WEEK[i].slice(0,3)+'</th>'; }).join('')+'</tr>'+
+      u.riders.map(function(r){
+        var d=fdRiderDays(r,u.leg), known=d.indexOf(true)>=0;
+        var home=place(r.pickup,r.homePin), off=place(r.drop,r.officePin);
+        return '<tr><td style="'+c+'"><b>'+esc(r.nm)+'</b></td><td style="'+c+'">'+(eve?off:home)+'</td><td style="'+c+'">'+(eve?home:off)+'</td>'+
+          show.map(function(i){ return !known?'<td style="'+mid+'">?</td>':d[i]?'<td bgcolor="#BBF7D0" style="'+mid+'"><b>YES</b></td>':'<td style="'+mid+'">-</td>'; }).join('')+'</tr>';
+      }).join('')+'</table>';
   });
-  /* anyone without readable days is still listed, never silently left out */
-  var rest=units.map(function(u){ return {u:u, r:u.riders.filter(function(r){ return fdRiderDays(r,u.leg).indexOf(true)<0; })}; })
-    .filter(function(x){ return x.r.length; });
-  if(rest.length) h+='<h2 style="font-size:20px">DAYS NOT SET &ndash; please call CommutePro</h2>'+rest.map(function(x){ return cab(x.u,x.r); }).join('');
-  return h+'</body></html>';
+  h+='<h3 style="margin:14px 0 6px">Week at a glance</h3><table style="width:100%;border-collapse:collapse">';
+  show.forEach(function(i){
+    var lines=units.map(function(u){
+      var n=u.riders.filter(function(r){ return fdRiderDays(r,u.leg)[i]; }).map(function(r){ return esc(r.nm); });
+      return n.length?'<b>'+who(u)+', '+esc(u.driver||u.plate||'driver not given')+':</b> '+n.join(', '):'';
+    }).filter(Boolean);
+    h+='<tr><td bgcolor="#E5E7EB" style="'+c+';width:80px"><b>'+FD_WEEK[i]+'</b></td><td style="'+c+'">'+(lines.join('<br>')||'No cab')+'</td></tr>';
+  });
+  return h+'</table><p style="font-size:11px">? = days not known. Please call CommutePro.</p></body></html>';
+}
+/* One office area per rider: the listed one nearest the pin they chose. Never guessed without a pin. */
+var FD_POINT=['Hitech City','Madhapur','Jubilee Hills','Gachibowli','Nanakramguda','Financial District','Uppal','Ghatkesar','Pocharam','Boduppal','Peerzadiguda','Medipally'];
+function oneArea(label,pin){
+  var s=String(label||''); if(s.indexOf('/')<0) return s;
+  var parts=s.split('\u00b7'), list=parts.pop().split('/').map(function(x){return x.trim();}), co=parts.join('\u00b7').trim();
+  var m=String(pin&&pin.lat!=null?pin.lat+','+pin.lng:pin||'').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/), best='Area not selected', min=1e9;
+  if(m) list.forEach(function(n){
+    if(FD_POINT.indexOf(n)<0) return;
+    var q=LL(n), d=Math.pow(q[0]-m[1],2)+Math.pow(q[1]-m[2],2);
+    if(d<min){ min=d; best=n; }
+  });
+  return (co?co+' \u00b7 ':'')+best;
 }
 function fdSay(t){ FDMSG=t; fdRedraw(); }
 function fdSend(f,mail){
@@ -15452,7 +15474,7 @@ function syncLiveSheetData(){
         nm: r['Name'] || 'Guest',
         ph: r['WhatsApp'] || '',
         home: r['Home'] || '',
-        office: r['Office'] || '',
+        office: oneArea(r['Office'], r['Office pin']),
         /* The coordinates the rider actually dropped. These, not the labels above, are
            what the zone circles are tested against — see parsePin / zoneAt. The sheet
            has carried them all along; the panel simply never read them. */
@@ -15483,7 +15505,7 @@ function syncLiveSheetData(){
       REGS.push(obj);
 
       var areaKey = String(r['Home'] || 'Unspecified').split('·').pop().trim() || 'Unspecified';
-      var venueKey = String(r['Office'] || 'Unspecified').split('·').pop().trim() || 'Unspecified';
+      var venueKey = String(oneArea(r['Office'], r['Office pin']) || 'Unspecified').split('·').pop().trim() || 'Unspecified';
       var rKey = areaKey + ' → ' + venueKey;
       if(!demandMap[rKey]){
         demandMap[rKey] = { route: rKey, area: areaKey, venue: venueKey, reg: 0, wait: 0, pooled: 0, slot: loginFmt || 'Unspecified', trend: 0, sent: 0 };
@@ -15497,8 +15519,8 @@ function syncLiveSheetData(){
           nm: obj.nm,
           ph: obj.ph,
           home: obj.home,
-          office: obj.office,
-          venue: obj.office,
+          office: oneArea(obj.office,obj.officePin),
+          venue: oneArea(obj.office,obj.officePin),
           seater: obj.seater,
           /* The map pins the rider gave at registration. Scoring reads these: without
              them endsOf() falls back to label lookup, which ends at a default point in
