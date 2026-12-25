@@ -5727,29 +5727,36 @@ var qrcode = function() {
     var m=document.getElementById('ltMsg');
     if(m) m.textContent=!LT.lat?'The driver has not shared a location yet.':(LT.fresh?'Updated ':'Not live. Last seen ')+LT.updated;
     if(!LT.lat) return;
-    /* Google Maps shows where the cab is now; the map under it keeps the stops and route. */
-    var gf=document.getElementById('ltGF');
-    if(!gf){
-      gf=document.createElement('iframe'); gf.id='ltGF'; gf.title='Cab location on Google Maps';
-      gf.style.cssText='width:100%;height:45vh;min-height:260px;border:0;border-radius:12px;margin-bottom:8px';
-      el.parentNode.insertBefore(gf,el);
-      el.style.height='26vh'; el.style.minHeight='170px';
-    }
-    var src='https://maps.google.com/maps?q='+LT.lat+','+LT.lng+'&z=15&output=embed';
-    if(gf.getAttribute('src')!==src) gf.setAttribute('src',src);
     if(!LTMAP || LTMAP.getContainer()!==el){
       LTMAP=window.L.map(el).setView([LT.lat,LT.lng],14);
       window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'\u00a9 OpenStreetMap'}).addTo(LTMAP);
       LTMAP.cpLayer=window.L.layerGroup().addTo(LTMAP);
     }
     var g=LTMAP.cpLayer; g.clearLayers();
-    window.L.polyline(LT.trail,{color:'#2563EB',weight:4}).addTo(g);
+    var P=window.LTPATH; if(!P||P.src!==LT.src) P=window.LTPATH={src:LT.src,pts:[]};
+    var here=[+LT.lat,+LT.lng], last=P.pts[P.pts.length-1];
+    if(!last||last[0]!==here[0]||last[1]!==here[1]) P.pts.push(here);
+    var path=(LT.trail&&LT.trail.length>1)?LT.trail.slice():P.pts.slice();
+    var end=path[path.length-1];
+    if(+end[0]!==here[0]||+end[1]!==here[1]) path.push(here);
+    var from=path.length>1?path[path.length-2]:here;
+    var line=window.L.polyline(path,{color:'#2563EB',weight:6,opacity:.9}).addTo(g);
     LT.pickups.concat(LT.drops).forEach(function(s){ if(s.pt) window.L.circleMarker(s.pt,{radius:6,color:'#15803D'}).bindTooltip(esc(s.name)).addTo(g); });
     var gm=document.getElementById('ltG');
     if(!gm){ gm=document.createElement('a'); gm.id='ltG'; gm.className='btn2'; gm.target='_blank'; gm.rel='noopener noreferrer'; gm.textContent='Open cab in Google Maps';
       gm.style.cssText='display:block;text-align:center;text-decoration:none;margin-top:8px'; el.parentNode.appendChild(gm); }
     gm.href='https://www.google.com/maps?q='+LT.lat+','+LT.lng;
-    window.L.circleMarker([LT.lat,LT.lng],{radius:10,color:'#fff',weight:3,fillColor:'#E8353B',fillOpacity:1}).bindTooltip('Cab').addTo(g);
+    var deg=Math.atan2((here[1]-from[1])*Math.cos(here[0]*Math.PI/180),here[0]-from[0])*180/Math.PI;
+    var car='<svg width="34" height="34" viewBox="0 0 34 34" style="transform:rotate('+deg+'deg)"><rect x="9" y="3" width="16" height="28" rx="7" fill="#E8353B" stroke="#fff" stroke-width="2"/><rect x="12" y="10" width="10" height="6" rx="2" fill="#1F2937"/><rect x="12" y="22" width="10" height="4" rx="2" fill="#1F2937"/></svg>';
+    var old=LTMAP.cpPrev||here; LTMAP.cpPrev=here;
+    var mk=window.L.marker(old,{icon:window.L.divIcon({className:'',html:car,iconSize:[34,34],iconAnchor:[17,17]})}).bindTooltip('Cab').addTo(g);
+    /* glide the car to its new spot, with the blue line following */
+    var t0=Date.now(), head=path.slice(0,-1);
+    (function step(){
+      var k=Math.min(1,(Date.now()-t0)/2000), p=[old[0]+(here[0]-old[0])*k, old[1]+(here[1]-old[1])*k];
+      mk.setLatLng(p); if(old!==here) line.setLatLngs(head.concat([p]));
+      if(k<1) requestAnimationFrame(step);
+    })();
     LTMAP.panTo([LT.lat,LT.lng]);
     setTimeout(function(){ if(LTMAP) LTMAP.invalidateSize(); },200);
   }

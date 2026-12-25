@@ -3824,7 +3824,6 @@ var CITIES = [
   {c:'Ahmedabad',    s:'gj', lat:23.023, lon:72.572, reg:108, served:false},
   {c:'Visakhapatnam',s:'ap', lat:17.687, lon:83.218, reg: 96, served:false},
   {c:'Vijayawada',   s:'ap', lat:16.507, lon:80.648, reg: 74, served:false},
-  {c:'Warangal',     s:'tg', lat:17.978, lon:79.594, reg: 68, served:false},
   {c:'Coimbatore',   s:'tn', lat:11.017, lon:76.956, reg: 61, served:false},
   {c:'Kochi',        s:'kl', lat: 9.932, lon:76.267, reg: 58, served:false},
   {c:'Jaipur',       s:'rj', lat:26.912, lon:75.787, reg: 54, served:false},
@@ -3833,7 +3832,6 @@ var CITIES = [
   {c:'Bhubaneswar',  s:'or', lat:20.296, lon:85.825, reg: 38, served:false},
   {c:'Lucknow',      s:'up', lat:26.847, lon:80.947, reg: 35, served:false},
   {c:'Chandigarh',   s:'ch', lat:30.733, lon:76.780, reg: 29, served:false},
-  {c:'Karimnagar',   s:'tg', lat:18.438, lon:79.129, reg: 26, served:false},
   {c:'Mysuru',       s:'ka', lat:12.295, lon:76.639, reg: 24, served:false},
   {c:'Surat',        s:'gj', lat:21.170, lon:72.831, reg: 22, served:false},
   {c:'Guwahati',     s:'as', lat:26.144, lon:91.736, reg: 17, served:false},
@@ -6252,13 +6250,9 @@ function mtDemand(){
     '<button class="'+(sub==='route'?'on':'')+'" data-mtsub="route">Route ranking</button>'+
     '<button class="'+(sub==='slot'?'on':'')+'" data-mtsub="slot">Route and time</button>'+
     '<button class="'+(sub==='share'?'on':'')+'" data-mtsub="share">Where demand sits</button>'+
-    '<button class="'+(sub==='map'?'on':'')+'" data-mtsub="map">The map of India</button></div>';
+    '<button class="'+(sub==='map'?'on':'')+'" data-mtsub="map">The map of Telangana</button></div>';
   if(sub==='map'){
-    h+='<div class="why info" style="margin-top:14px">'+ic('info')+'<div><b>Every registration we have '+
-      'ever taken, on one map.</b> Hyderabad\u2019s numbers are the same rows as the table \u2014 the '+
-      'map cannot disagree with it. Everything outside Hyderabad is somebody who filled in the link from '+
-      'a city we do not run in: all of it waiting, none of it served. Click a state to open it, then a '+
-      'city, and Hyderabad goes all the way down to the pickup areas.</div></div>';
+    h+='<div class="why info" style="margin-top:14px">'+ic('info')+'<div><b>Telangana demand, from your synced rows.</b> Click Hyderabad to see the pickup areas.</div></div>';
     h+=(typeof demandMap==='function'?demandMap():'');
     return h;
   }
@@ -8105,7 +8099,7 @@ function fdSave(){ try{ localStorage.setItem(FDKEY,JSON.stringify(FD)); }catch(e
 function fdRider(id,x){
   var u=cus(id)||{}, l=u.legs||{}, a=l.login||{}, b=l.logout||{}, e=u.ec||{};
   function t(v){ return Array.isArray(v)?v.join(', '):(v||'-'); }
-  return {nm:u.nm||id, ph:u.ph||'', pickup:u.home||'', drop:u.office||'',
+  return {nm:u.nm||id, ph:u.ph||'', days:{login:t(a.days),logout:t(b.days)}, seat:(x&&x.seat)||'', pickup:u.home||'', drop:u.office||'',
     info:[['Ref',id],['Seat',(x&&x.seat)||'-'],['Office login',t(a.at)],['Office logout',t(b.at)],['Days',t(a.days||b.days)],
       ['Payment',x?(x.st||'-'):'not started'],['UTR',(x&&x.utr)||'-'],['Emergency',(e.nm||'-')+' '+(e.ph||'')]]};
 }
@@ -8230,16 +8224,44 @@ function SCRpdf(){
   return shell(h+'</div>', head('rides','Fleet PDF','Cabs are grouped by fleet owner automatically. Changes here never alter your sheet.'));
 }
 function fdRedraw(){ if(document.activeElement) document.activeElement.blur(); paint(); }
+/* The owner's copy: day by day, with no payment details and no rider phone numbers. */
+var FD_WEEK=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+function fdDays(txt){
+  var s=String(txt||'').toLowerCase(), k=['mon','tue','wed','thu','fri','sat','sun'];
+  var m=s.match(/(mon|tue|wed|thu|fri|sat|sun)[a-z]*\s*(?:to|-|\u2013)\s*(mon|tue|wed|thu|fri|sat|sun)/);
+  return k.map(function(d,i){ return m ? (i>=k.indexOf(m[1]) && i<=k.indexOf(m[2])) : s.indexOf(d)>=0; });
+}
+function fdRiderDays(r,leg){
+  var d=r.days&&r.days[leg==='logout'?'logout':'login'];
+  if(!d||d==='-') d=((r.info||[]).filter(function(x){return x[0]==='Days';})[0]||[])[1];
+  return fdDays(d);
+}
 function fdHtml(f){
-  var h='<html><body style="font-family:Arial;font-size:11px"><h2>CommutePro: '+esc(f.name)+'</h2>';
-  f.units.forEach(function(u){
-    h+='<h3>'+esc(u.title+' | '+(u.leg||'')+' | '+u.time)+'</h3><p>'+esc(u.route)+'<br>Driver: '+esc(u.driver||'To be allotted')+' '+esc(u.phone)+'<br>Vehicle: '+esc(u.plate||'To be allotted')+'<br>'+fdInfo(u.info)+'</p>'+
-      '<table border="1" cellpadding="4" style="border-collapse:collapse;width:100%"><tr><th>Rider</th><th>Phone</th><th>Pickup</th><th>Drop</th></tr>'+
-      u.riders.map(function(r){
-        var a=u.leg==='logout'?r.drop:r.pickup, b=u.leg==='logout'?r.pickup:r.drop;
-        return '<tr><td>'+esc(r.nm)+'<br><small>'+fdInfo(r.info)+'</small></td><td>'+esc(r.ph)+'</td><td>'+esc(a)+'</td><td>'+esc(b)+'</td></tr>';
+  var cell='border:1px solid #444;padding:7px;font-size:14px';
+  function cab(u,riders){
+    var eve=u.leg==='logout';
+    return '<table style="width:100%;border-collapse:collapse;margin:0 0 14px;page-break-inside:avoid">'+
+      '<tr><td colspan="4" bgcolor="#1F2937" style="'+cell+';color:#fff;font-size:17px"><b>'+esc(u.time||'Time not set')+' &nbsp; '+(eve?'EVENING (office to home)':'MORNING (home to office)')+'</b></td></tr>'+
+      '<tr><td colspan="4" bgcolor="#FFF3C4" style="'+cell+'"><b>Car: '+esc(u.plate||'Not given yet')+'</b><br>Driver: '+esc(u.driver||'Not given yet')+' '+esc(u.phone||'')+'<br>Route: '+esc(u.route||'-')+'</td></tr>'+
+      '<tr bgcolor="#E5E7EB"><th style="'+cell+'">No.</th><th style="'+cell+'">Passenger</th><th style="'+cell+'">PICK UP from</th><th style="'+cell+'">DROP at</th></tr>'+
+      riders.map(function(r,n){
+        return '<tr><td style="'+cell+';text-align:center">'+(n+1)+'</td><td style="'+cell+'"><b>'+esc(r.nm)+'</b></td><td style="'+cell+'">'+esc(eve?r.drop:r.pickup)+'</td><td style="'+cell+'">'+esc(eve?r.pickup:r.drop)+'</td></tr>';
       }).join('')+'</table>';
+  }
+  var units=f.units.slice().sort(function(x,y){ return String(x.time).localeCompare(String(y.time)); });
+  var h='<html><head><meta charset="utf-8"></head><body style="font-family:Arial;color:#111">'+
+    '<h1 style="margin:0;font-size:22px">CommutePro: cab list for '+esc(f.name)+'</h1>';
+  FD_WEEK.forEach(function(day,i){
+    var list=units.map(function(u){ return {u:u, r:u.riders.filter(function(r){ return fdRiderDays(r,u.leg)[i]; })}; })
+      .filter(function(x){ return x.r.length; });
+    if(!list.length && i>4) return;
+    h+='<h2 style="background:#E8353B;color:#fff;padding:8px;font-size:20px;margin:18px 0 10px">'+day.toUpperCase()+' &ndash; '+(list.length?list.length+(list.length===1?' trip':' trips'):'NO CAB')+'</h2>'+
+      list.map(function(x){ return cab(x.u,x.r); }).join('');
   });
+  /* anyone without readable days is still listed, never silently left out */
+  var rest=units.map(function(u){ return {u:u, r:u.riders.filter(function(r){ return fdRiderDays(r,u.leg).indexOf(true)<0; })}; })
+    .filter(function(x){ return x.r.length; });
+  if(rest.length) h+='<h2 style="font-size:20px">DAYS NOT SET &ndash; please call CommutePro</h2>'+rest.map(function(x){ return cab(x.u,x.r); }).join('');
   return h+'</body></html>';
 }
 function fdSay(t){ FDMSG=t; fdRedraw(); }
@@ -12265,7 +12287,7 @@ S.histAll=false;
    and the map says so rather than drawing empty circles.
    ===================================================================== */
 
-S.mapView = {k:'india', id:'', city:''};
+S.mapView = {k:'state', id:'tg', city:''};
 S.mapHover = '';
 
 /* green, because red means something else in this panel */
@@ -12311,23 +12333,21 @@ function demandMap(){
   /* ---- the bar above it ---- */
   h+='<div class="maphd">'+
     '<div class="crumbs">'+
-      '<button class="'+(v.k==='india'?'on':'')+'" data-mapgo="india">'+ic('map')+'India</button>'+
-      (v.k!=='india'?'<span class="sep">›</span><button class="'+(v.k==='state'?'on':'')+
-        '" data-mapgo="state|'+v.id+'">'+esc(INDIA[v.id]?INDIA[v.id].n:v.id)+'</button>':'')+
+      '<button class="'+(v.k==='state'?'on':'')+'" data-mapgo="state|tg">'+ic('map')+'Telangana</button>'+
       (v.k==='city'?'<span class="sep">›</span><button class="on" data-mapgo="city|'+v.id+'|'+
         esc(v.city)+'">'+esc(v.city)+'</button>':'')+
     '</div>'+
     '<span class="sp"></span>'+
-    (v.k!=='india'?'<button class="bt sm" data-mapgo="india">'+ic('chev')+'Back to India</button>':'')+
+    (v.k==='city'?'<button class="bt sm" data-mapgo="state|tg">'+ic('chev')+'Back to Telangana</button>':'')+
     '</div>';
 
   /* ---- the drawing ---- */
   h+='<div class="mapbody"><div class="mapsvg"><svg viewBox="'+box.vb+'" '+
-    'preserveAspectRatio="xMidYMid meet" role="img" aria-label="Registrations across India">'+
+    'preserveAspectRatio="xMidYMid meet" role="img" aria-label="Registrations across Telangana">'+
     '<rect x="-50" y="-50" width="900" height="900" fill="#F7F9FB"/>';
 
   /* states */
-  Object.keys(INDIA).forEach(function(id){
+  ['tg'].forEach(function(id){
     var n=st[id]||0, sel=(v.k!=='india'&&v.id===id);
     var fill = v.k==='india' ? gFill(n,mxS) : (sel?gFill(n,mxS):'#EDEFF4');
     h+='<path d="'+INDIA[id].d+'" fill="'+fill+'" stroke="#FFFFFF" stroke-width="'+r(1.1)+'" '+
@@ -12484,7 +12504,7 @@ document.addEventListener('click',function(ev){
   var t=ev.target.closest('[data-mapgo]');
   if(!t) return;
   var a=t.dataset.mapgo.split('|');
-  if(a[0]==='india') S.mapView={k:'india',id:'',city:''};
+  if(a[0]==='india') S.mapView={k:'state',id:'tg',city:''};
   if(a[0]==='state') S.mapView={k:'state',id:a[1],city:''};
   if(a[0]==='city')  S.mapView={k:'city', id:a[1],city:a[2]};
   paint();
