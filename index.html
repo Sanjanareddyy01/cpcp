@@ -4529,7 +4529,7 @@ var qrcode = function() {
       return '<div class="geob"><div style="margin-top:7px;background:#FFF4E5;border:1.5px solid #FF9800;border-radius:10px;padding:9px 12px;color:#854D0E;font-size:12.5px;font-weight:700">⚠️ <b>Outside our service area</b><br><span style="font-weight:500">This location is outside our 5 active '+
         (which==='home'?'pickup':'drop')+' areas. Tap the button below to join the waitlist for your route and get your referral ID.</span></div></div>';
     }
-    return '<div class="geob"><div class="okbar" style="margin-top:7px"><span class="dot">✓</span><div><b>Inside '+esc((L.areaNames||[]).join(' / '))+'</b><span>We run daily pools here.</span>'+(L.areaButton?'<span style="display:block;margin-top:4px"><b>Selected: '+esc(L.areaButton)+'</b>. The pin is at a central point. Zoom in and drag it to your exact spot.</span>':'')+'</div></div></div>';
+    return '<div class="geob"><div class="okbar" style="margin-top:7px"><span class="dot">✓</span><div><b>Inside '+esc(cpOneArea(L.areaNames,L.lat,L.lng))+'</b><span>We run daily pools here.</span>'+(L.areaButton?'<span style="display:block;margin-top:4px"><b>Selected: '+esc(L.areaButton)+'</b>. The pin is at a central point. Zoom in and drag it to your exact spot.</span>':'')+'</div></div></div>';
   }
 
   function locHtml(which){
@@ -7995,9 +7995,9 @@ function gmaps(la,ln){ return 'https://www.google.com/maps?q='+(+la).toFixed(5)+
 function sync(status){
   var hasHome=LOC.home.set||LOC.home.outside, hasOff=LOC.office.set||LOC.office.outside;
   var d={ref:REF.id,id:'cus'+REF.id,name:REF.name||'',phone:REF.phone||'',refId:REF.id,refBy:REF.friend,
-    pickup:!hasHome?(LOC.home.label||''):((LOC.home.label||'Dropped pin')+(LOC.home.areaNames&&LOC.home.areaNames.length?' \u00b7 '+LOC.home.areaNames.join(' / '):' \u00b7 outside service area')),pickupPin:hasHome?LOC.home.lat.toFixed(5)+', '+LOC.home.lng.toFixed(5):'',
+    pickup:!hasHome?(LOC.home.label||''):((LOC.home.label||'Dropped pin')+(LOC.home.areaNames&&LOC.home.areaNames.length?' \u00b7 '+cpOneArea(LOC.home.areaNames,LOC.home.lat,LOC.home.lng):' \u00b7 outside service area')),pickupPin:hasHome?LOC.home.lat.toFixed(5)+', '+LOC.home.lng.toFixed(5):'',
     pickupLink:hasHome?gmaps(LOC.home.lat,LOC.home.lng):'',
-    office:!hasOff?(EX.office||LOC.office.label||''):((EX.office||LOC.office.label||'Dropped pin')+(LOC.office.areaNames&&LOC.office.areaNames.length?' \u00b7 '+LOC.office.areaNames.join(' / '):'')),officePin:hasOff?LOC.office.lat.toFixed(5)+', '+LOC.office.lng.toFixed(5):'',
+    office:!hasOff?(EX.office||LOC.office.label||''):((EX.office||LOC.office.label||'Dropped pin')+(LOC.office.areaNames&&LOC.office.areaNames.length?' \u00b7 '+cpOneArea(LOC.office.areaNames,LOC.office.lat,LOC.office.lng):'')),officePin:hasOff?LOC.office.lat.toFixed(5)+', '+LOC.office.lng.toFixed(5):'',
     officeLink:hasOff?gmaps(LOC.office.lat,LOC.office.lng):'',
     company:EX.office,ecName:EX.ecn,ecPhone:EX.ec,
     reach:(function(){var s=bookedSets().find(function(x){return x.id==='reach'||x.dir==='morning';});return s?s.time:'';})(),leave:(function(){var s=bookedSets().find(function(x){return x.id==='leave'||x.dir==='evening';});return s?s.time:'';})(),days:daysText(),other:timingsText(),
@@ -8014,6 +8014,17 @@ function sync(status){
    what an Apps Script /exec endpoint accepts.
    Resolves with {ok:true,...} on a confirmed write, or {ok:false,error:'...'} otherwise.
    It never rejects, so no call site can crash on it. */
+/* A zone can be named "Hitech City / Madhapur / ...": keep the one area nearest the rider's pin. */
+function cpOneArea(names,lat,lng){
+  var P={'Hitech City':[17.4486,78.3908],'Madhapur':[17.440556,78.3915],'Jubilee Hills':[17.4319,78.4074],'Gachibowli':[17.4401,78.3489],'Nanakramguda':[17.413876,78.344397],'Financial District':[17.4144,78.3430]};
+  return (names||[]).map(function(n){
+    if(String(n).indexOf('/')<0) return n;
+    var best='', min=1e9;
+    String(n).split('/').forEach(function(x){ x=x.trim(); var q=P[x]; if(!q) return;
+      var d=Math.pow(q[0]-lat,2)+Math.pow(q[1]-lng,2); if(d<min){ min=d; best=x; } });
+    return best||n;
+  }).join(' / ');
+}
 function cpPostLead(d){
   var ep=window.CP_ENDPOINT;
   if(!(ep && /^https:\/\/script\.google\.com\//.test(ep))){
@@ -9490,7 +9501,7 @@ document.addEventListener('input',function(e){
     }, { passive: false });
     document.addEventListener('touchend', function(){ if (isDragging) stopDrag(); });
   }
-})();             
+})();
 </script>
 
 </body></html>

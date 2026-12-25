@@ -8248,30 +8248,47 @@ function fdHtml(f){
     return esc(text||'-')+(ll?' <a href="https://www.google.com/maps?q='+ll[0]+','+ll[1]+'">'+(approx?'Map (area point)':'Map')+'</a>':'');
   }
   function who(u){ return esc(u.time||'-')+' '+(u.leg==='logout'?'Evening':'Morning'); }
-  var h='<html><head><meta charset="utf-8"></head><body style="font-family:Arial;color:#111">'+
-    '<h2 style="margin:0 0 8px">CommutePro cab list: '+esc(f.name)+'</h2>';
-  units.forEach(function(u){
+  function who(u){ return esc(u.time||'Time not set')+' '+(u.leg==='logout'?'Evening':'Morning'); }
+  var cabKeys=[];
+  units.forEach(function(u){ u.cabKey=u.plate||u.driver||String(u.time); if(cabKeys.indexOf(u.cabKey)<0) cabKeys.push(u.cabKey); });
+  function cabNo(u){ var n=cabKeys.indexOf(u.cabKey)+1; return 'CAB '+(n<10?'0':'')+n; }
+  function on(u,i){ return u.riders.filter(function(r){ return fdRiderDays(r,u.leg)[i]; }); }
+  var names={}; units.forEach(function(u){ u.riders.forEach(function(r){ names[r.nm+'|'+(r.homePin||r.pickup)]=1; }); });
+  var days=show.filter(function(i){ return units.some(function(u){ return on(u,i).length; }); });
+  var now=new Date(), mon=new Date(now.getFullYear(),now.getMonth(),now.getDate()+((8-now.getDay())%7));
+  var M=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function date(i){ var d=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+i); return d.getDate()+' '+M[d.getMonth()]; }
+  var box='width:100%;border-collapse:collapse;margin:0 0 10px;page-break-inside:avoid';
+  function riderTable(u,riders){
     var eve=u.leg==='logout';
-    h+='<table style="width:100%;border-collapse:collapse;margin:0 0 12px;page-break-inside:avoid">'+
-      '<tr><td colspan="'+(3+show.length)+'" bgcolor="#FFF3C4" style="'+c+';font-size:13px"><b>'+who(u)+' | Car: '+esc(u.plate||'Not given')+' | Driver: '+esc(u.driver||'Not given')+' '+esc(u.phone||'')+'</b></td></tr>'+
-      '<tr bgcolor="#E5E7EB"><th style="'+c+'">Passenger</th><th style="'+c+'">PICK UP</th><th style="'+c+'">DROP</th>'+
-      show.map(function(i){ return '<th style="'+mid+'">'+FD_WEEK[i].slice(0,3)+'</th>'; }).join('')+'</tr>'+
-      u.riders.map(function(r){
-        var d=fdRiderDays(r,u.leg), known=d.indexOf(true)>=0;
+    return '<table style="'+box+'"><tr><td colspan="4" style="'+c+';font-size:12px"><b>'+cabNo(u)+'</b> &nbsp; '+who(u)+' &nbsp;|&nbsp; '+esc(u.plate||'Car not given')+' &nbsp;|&nbsp; Driver: '+esc(u.driver||'Not given')+' '+esc(u.phone||'')+'</td></tr>'+
+      '<tr bgcolor="#E5E7EB"><th style="'+c+';width:24px">No.</th><th style="'+c+';width:24%">Passenger</th><th style="'+c+'">Pick up</th><th style="'+c+'">Drop</th></tr>'+
+      riders.map(function(r,n){
         var home=place(r.pickup,r.homePin), off=place(r.drop,r.officePin);
-        return '<tr><td style="'+c+'"><b>'+esc(r.nm)+'</b></td><td style="'+c+'">'+(eve?off:home)+'</td><td style="'+c+'">'+(eve?home:off)+'</td>'+
-          show.map(function(i){ return !known?'<td style="'+mid+'">?</td>':d[i]?'<td bgcolor="#BBF7D0" style="'+mid+'"><b>YES</b></td>':'<td style="'+mid+'">-</td>'; }).join('')+'</tr>';
+        return '<tr><td style="'+mid+'">'+(n+1)+'</td><td style="'+c+'">'+esc(r.nm)+'</td><td style="'+c+'">'+(eve?off:home)+'</td><td style="'+c+'">'+(eve?home:off)+'</td></tr>';
+      }).join('')+
+      '<tr><td colspan="4" style="'+c+';color:#555">'+riders.length+(riders.length===1?' passenger':' passengers')+' assigned</td></tr></table>';
+  }
+  var h='<html><head><meta charset="utf-8"></head><body style="font-family:Arial;color:#111">'+
+    '<div style="font-size:11px;font-weight:bold;color:#E8353B">COMMUTEPRO</div><h2 style="margin:2px 0">WEEKLY CAB TIMETABLE</h2>'+
+    '<div style="font-size:11px">Fleet: '+esc(f.name)+' &nbsp;|&nbsp; Week: '+date(0)+' to '+date(days.length?days[days.length-1]:4)+'</div>'+
+    '<table style="width:100%;border-collapse:collapse;margin:8px 0"><tr><td style="'+c+';font-size:13px"><b style="font-size:18px">'+days.length+'</b><br>Operating days</td><td style="'+c+';font-size:13px"><b style="font-size:18px">'+Object.keys(names).length+'</b><br>Total riders</td></tr></table>'+
+    '<h3 style="margin:10px 0 6px">WEEKLY PASSENGER ALLOCATION</h3>';
+  days.forEach(function(i){
+    h+='<table style="width:100%;border-collapse:collapse;margin:8px 0 6px"><tr><td bgcolor="#1F2937" style="color:#fff;padding:6px;font-size:14px"><b>'+FD_WEEK[i].toUpperCase()+'</b></td><td bgcolor="#1F2937" style="color:#fff;padding:6px;text-align:right;font-size:12px">'+date(i).toUpperCase()+'</td></tr></table>'+
+      units.map(function(u){ var r=on(u,i); return r.length?riderTable(u,r):''; }).join('');
+  });
+  var rest=units.map(function(u){ return {u:u,r:u.riders.filter(function(r){ return fdRiderDays(r,u.leg).indexOf(true)<0; })}; }).filter(function(x){ return x.r.length; });
+  if(rest.length) h+='<h3>DAYS NOT SET: please call CommutePro</h3>'+rest.map(function(x){ return riderTable(x.u,x.r); }).join('');
+  if(days.length){
+    h+='<h3 style="margin:14px 0 6px">CAB TIMETABLE</h3><table style="'+box+'"><tr bgcolor="#E5E7EB"><th style="'+c+'">Cab / Day</th>'+
+      days.map(function(i){ return '<th style="'+c+'">'+FD_WEEK[i]+'</th>'; }).join('')+'</tr>'+
+      units.map(function(u){
+        return '<tr><td style="'+c+'"><b>'+cabNo(u)+'</b><br>'+who(u)+'</td>'+
+          days.map(function(i){ return '<td style="'+c+'">'+(on(u,i).map(function(r){ return esc(r.nm); }).join(', ')||'-')+'</td>'; }).join('')+'</tr>';
       }).join('')+'</table>';
-  });
-  h+='<h3 style="margin:14px 0 6px">Week at a glance</h3><table style="width:100%;border-collapse:collapse">';
-  show.forEach(function(i){
-    var lines=units.map(function(u){
-      var n=u.riders.filter(function(r){ return fdRiderDays(r,u.leg)[i]; }).map(function(r){ return esc(r.nm); });
-      return n.length?'<b>'+who(u)+', '+esc(u.driver||u.plate||'driver not given')+':</b> '+n.join(', '):'';
-    }).filter(Boolean);
-    h+='<tr><td bgcolor="#E5E7EB" style="'+c+';width:80px"><b>'+FD_WEEK[i]+'</b></td><td style="'+c+'">'+(lines.join('<br>')||'No cab')+'</td></tr>';
-  });
-  return h+'</table><p style="font-size:11px">? = days not known. Please call CommutePro.</p></body></html>';
+  }
+  return h+'<p style="font-size:10px;color:#555">CommutePro Weekly Fleet Operations Report</p></body></html>';
 }
 /* One office area per rider: the listed one nearest the pin they chose. Never guessed without a pin. */
 var FD_POINT=['Hitech City','Madhapur','Jubilee Hills','Gachibowli','Nanakramguda','Financial District','Uppal','Ghatkesar','Pocharam','Boduppal','Peerzadiguda','Medipally'];
