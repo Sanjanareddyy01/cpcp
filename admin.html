@@ -4634,9 +4634,6 @@ function SCRpool(){
   shown.forEach(function(x){ h+=poolCard(x.p,x.e); });
 
   var tabs='<div style="display:flex;gap:8px;margin-bottom:12px"><button class="bt'+(S.poolView!=='collab'?' on':'')+'" data-pview="pools">Pools</button><button class="bt'+(S.poolView==='collab'?' on':'')+'" data-pview="collab">Collaboration</button></div>';
-  var left=window.CP_POOL_LEFT||[];
-  if(left.length) h='<div class="why info"><div><b>'+left.length+' rider trips could not be pooled:</b><br>'+left.slice(0,15).map(function(x){ return esc(x.nm)+' ('+(x.leg==='login'?'morning':'evening')+'): '+esc(x.why); }).join('<br>')+'</div></div>'+h;
-  h=tabs+(S.poolView==='collab'?cbHtml():h);
   return shell(h, head('pool','Pooling',
     'A pool is one leg. Login and logout are matched separately, so a rider can be ready in the morning '+
     'and still waiting in the evening. A pool is full only when every seat is taken on every weekday.'));
@@ -9877,11 +9874,6 @@ SCRpool = function(){
      unapproved pools made an optional step look like a debt. The Approve button
      stays on each pool card for when it is actually wanted. */
   h = srvPlanCard() + srvProposedCards() + h;
-  /* Pools / Collaboration switch */
-  var tabs='<div style="display:flex;gap:8px;margin-bottom:12px">'+
-    '<button class="bt'+(S.poolView!=='collab'?' on':'')+'" data-pview="pools">Pools</button>'+
-    '<button class="bt'+(S.poolView==='collab'?' on':'')+'" data-pview="collab">Collaboration</button></div>';
-  h = tabs + (S.poolView==='collab' ? cbHtml() : h);
   return shell(h, head('pool','Pooling Centre',
     'Match riders into the best pools using the scoring system. A pool is one leg — login and logout '+
     'are matched separately — and it is full only when every seat is taken on every weekday.',
@@ -13660,6 +13652,46 @@ SCRrides = function(){
     'The permanent record. Nothing here is ever deleted — a customer can leave, but what they '+
     'travelled stays. Open a customer or a cab to get the whole page.'));
 };
+var cpBasePool=SCRpool;
+SCRpool=function(){
+  var tabs='<div style="display:flex;gap:8px;margin:0 0 12px"><button class="bt'+(S.poolView!=='collab'?' pri':'')+'" data-pview="pools">Pools</button><button class="bt'+(S.poolView==='collab'?' pri':'')+'" data-pview="collab">Collaboration</button></div>';
+  if(S.poolView==='collab') return shell(tabs+cbHtml(), head('pool','Pooling Centre','Give each cab its next trip.'));
+  var left=window.CP_POOL_LEFT||[], note='';
+  if(left.length) note='<div class="why info"><div><b>'+left.length+' rider trips could not be pooled:</b><br>'+left.slice(0,15).map(function(x){ return esc(x.nm)+' ('+(x.leg==='login'?'morning':'evening')+'): '+esc(x.why); }).join('<br>')+'</div></div>';
+  return tabs+note+cpBasePool();
+};
+/* The pool that suits this rider best: same direction and cab size, time within 15 minutes, nearby, a free seat. */
+function cpBest(c,leg,t,pools){
+  var best=null;
+  pools.forEach(function(p){
+    if(p.leg!==leg||p.state!=='open'||p.seater!==c.seater) return;
+    if(Math.abs(minsOf(p.at)-t)>15||offArea(p.venue)!==offArea(c.office)) return;
+    if(p.riders.some(function(r){ var x=cus(r.cus); return r.cus===c.id||!x||road(hav(cusHomeLL(x),cusHomeLL(c)))>LIM.home; })) return;
+    var seat=bestSeat(p,c.id); if(!seat) return;
+    var cp=cloneP(p); cp.riders.push({cus:c.id,seat:seat.seat,stop:c.home,t:p.at});
+    var e=evalPool(cp); if(!e.feasible) return;
+    var sc=e.score+p.riders.length*10+(e.grid.full?40:0);
+    if(!best||sc>best.sc) best={p:p,seat:seat.seat,sc:sc};
+  });
+  return best;
+}
+/* Fill the fuller pools from the emptier ones, then drop pools with nobody in them. */
+function cpMerge(){
+  var open=POOLS.filter(function(p){ return p.state==='open'&&p.riders.length; })
+    .sort(function(a,b){ return b.riders.length-a.riders.length||String(a.id).localeCompare(String(b.id)); });
+  for(var i=open.length-1;i>0;i--){
+    var src=open[i];
+    src.riders.slice().forEach(function(r){
+      try{
+        var c=cus(r.cus), l=c&&c.legs&&c.legs[src.leg]; if(!l) return;
+        var best=cpBest(c,src.leg,minsOf(src.at),open.slice(0,i)); if(!best) return;
+        best.p.riders.push({cus:c.id,seat:best.seat,stop:c.home,t:best.p.at}); l.pool=best.p.id;
+        src.riders.splice(src.riders.indexOf(r),1);
+      }catch(err){}
+    });
+  }
+  for(var k=POOLS.length-1;k>=0;k--) if(POOLS[k].state==='open'&&!POOLS[k].riders.length) POOLS.splice(k,1);
+}
 
 function ridesBoards(){
   var sub=S.rdSub||'cus';
@@ -16113,6 +16145,7 @@ function syncLiveSheetData(){
 /* Pool every rider leg the sheet's pools do not already hold: morning and evening separately. */
 function cpPoolAll(){
   var D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], out={pooled:0,left:[]}, queue=[];
+  cpMerge();
   CUS.forEach(function(c){ ['login','logout'].forEach(function(leg){
     var l=c.legs&&c.legs[leg]; if(!l||!l.at) return;
     var on=fdDays((l.days||[]).join(', ')), days=D.filter(function(d,i){ return on[i]; });
@@ -16126,16 +16159,7 @@ function cpPoolAll(){
     try{
       if(!l.days.length) throw new Error('days not readable');
       if(!inZone(c.home)) throw new Error('home is outside every zone');
-      POOLS.forEach(function(p){
-        if(p.leg!==q.leg||p.state!=='open'||p.seater!==c.seater) return;
-        if(Math.abs(minsOf(p.at)-q.t)>15||offArea(p.venue)!==offArea(c.office)) return;
-        if(p.riders.some(function(r){ var x=cus(r.cus); return !x||road(hav(cusHomeLL(x),cusHomeLL(c)))>LIM.home; })) return;
-        var seat=bestSeat(p,c.id); if(!seat) return;
-        var cp=cloneP(p); cp.riders.push({cus:c.id,seat:seat.seat,stop:c.home,t:p.at});
-        var e=evalPool(cp); if(!e.feasible) return;
-        var sc=e.score+(e.grid.full?40:0);
-        if(!best||sc>best.sc) best={p:p,seat:seat.seat,sc:sc};
-      });
+      best=cpBest(c,q.leg,q.t,POOLS);
       if(!best){
         var n=POOLS.length+1; while(pool('N'+n)) n++;
         best={seat:1,p:{id:'N'+n,leg:q.leg,seater:c.seater,at:l.at,area:zoneName(c.home),venue:offArea(c.office),dest:offArea(c.office),price:0,made:'just now',riders:[],state:'open'}};
