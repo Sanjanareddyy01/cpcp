@@ -4429,6 +4429,106 @@ function poolMatch(p){
   }
   return true;
 }
+/* ===== Collaboration: give a cab its next trip instead of sending it back empty ===== */
+var CBKEY='cp.collab1', CB_GAP=60, CB_KM=7;
+function cbLoad(){ try{ return JSON.parse(localStorage.getItem(CBKEY))||[]; }catch(e){ return []; } }
+function cbSave(a){ try{ localStorage.setItem(CBKEY,JSON.stringify(a)); }catch(e){} }
+function cbMin(s){ var m=String(s||'').match(/(\d{1,2}):(\d{2})\s*([ap])?/i); if(!m) return null; var h=+m[1]; if(m[3]){ h=h%12; if(/p/i.test(m[3])) h+=12; } return h*60+(+m[2]); }
+function cbClock(n){ n=((Math.round(n)%1440)+1440)%1440; var h=Math.floor(n/60), m=n%60; return (h%12||12)+':'+(m<10?'0':'')+m+(h<12?' AM':' PM'); }
+function cbKm(a,b){ var x=(b[1]-a[1])*106, y=(b[0]-a[0])*111; return Math.sqrt(x*x+y*y)*1.35; }
+function cbDrive(km){ return km/22*60; }
+function cbArea(t){ return String(t||'').split('\u00b7').pop().trim(); }
+function cbPoint(pin,text){ var m=String(pin||'').match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/); if(m) return [+m[1],+m[2]]; var a=cbArea(oneArea(text,pin)); return FD_POINT.indexOf(a)>=0?LL(a):null; }
+function cbRider(u,leg){
+  var l=u&&u.legs&&u.legs[leg]; if(!l) return null;
+  var at=cbMin(l.at), home=cbPoint(u.homePin,u.home), off=cbPoint(u.officePin,u.office);
+  if(at===null||!home||!off) return null;
+  var from=leg==='login'?home:off, to=leg==='login'?off:home, dur=cbDrive(cbKm(from,to));
+  var days=fdDays(Array.isArray(l.days)?l.days.join(', '):l.days);
+  return {key:u.id+'|'+leg, nm:u.nm||u.id, leg:leg, from:from, to:to, days:days,
+    start:leg==='login'?at-dur:at, end:leg==='login'?at:at+dur,
+    fromName:cbArea(oneArea(leg==='login'?u.home:u.office, leg==='login'?u.homePin:u.officePin)),
+    toName:cbArea(oneArea(leg==='login'?u.office:u.home, leg==='login'?u.officePin:u.homePin)),
+    company:String(u.office||'').indexOf('\u00b7')>0?String(u.office).split('\u00b7')[0].trim():''};
+}
+function cbShared(list){ return [0,1,2,3,4,5,6].filter(function(i){ return list.every(function(r){ return r.days[i]; }); }); }
+function cbTrip(riders){
+  var last=riders[riders.length-1];
+  return {riders:riders, start:Math.min.apply(null,riders.map(function(r){return r.start;})), end:Math.max.apply(null,riders.map(function(r){return r.end;})), from:riders[0].from, to:last.to, fromName:riders[0].fromName, toName:last.toName, days:cbShared(riders)};
+}
+/* riders not on any cab, grouped when they can share: same direction, close in time and place */
+function cbGroups(taken){
+  var free=[], skipped=0;
+  CUS.forEach(function(u){ ['login','logout'].forEach(function(leg){
+    if(!u.legs||!u.legs[leg]||taken[u.id+'|'+leg]) return;
+    if(!u.legs[leg].at) return; var r=cbRider(u,leg); if(r) free.push(r); else skipped++;
+  }); });
+  free.sort(function(a,b){ return a.start-b.start; });
+  var out=[];
+  free.forEach(function(r){
+    var g=out.filter(function(g){ var f=g[0]; return g.length<4 && f.leg===r.leg && Math.abs(f.start-r.start)<=20 && cbKm(f.from,r.from)<=4 && cbKm(f.to,r.to)<=5 && cbShared(g.concat([r])).length; })[0];
+    if(g) g.push(r); else out.push([r]);
+  });
+  return {list:out.map(cbTrip), skipped:skipped};
+}
+function cbPlan(){
+  var taken={}, cabs=[], saved=cbLoad();
+  CABS.forEach(function(c){
+    if(String(c.status).toLowerCase()==='dismissed') return;
+    var rs=(c.pay||[]).map(function(x){ taken[x.cus+'|'+c.leg]=1; return cbRider(cus(x.cus),c.leg); }).filter(Boolean);
+    if(rs.length) cabs.push({id:c.id, seats:parseInt(c.seater,10)||4, trip:cbTrip(rs), next:[]});
+  });
+  saved.forEach(function(a){
+    var cab=cabs.filter(function(x){return x.id===a.cab;})[0]; if(!cab) return;
+    var rs=a.keys.map(function(k){ var p=k.split('|'); return taken[k]?null:cbRider(cus(p[0]),p[1]); }).filter(Boolean);
+    if(!rs.length) return;
+    a.keys.forEach(function(k){ taken[k]=1; });
+    cab.next.push(cbTrip(rs));
+  });
+  var g=cbGroups(taken), ideas=[];
+  cabs.forEach(function(cab){
+    var last=cab.next.length?cab.next[cab.next.length-1]:cab.trip;
+    g.list.forEach(function(t){
+      if(t.riders.length>cab.seats) return;
+      var km=cbKm(last.to,t.from), ready=last.end+cbDrive(km)+5, wait=t.start-last.end;
+      var days=t.days.filter(function(d){ return last.days.indexOf(d)>=0; });
+      if(km>CB_KM || ready>t.start+10 || wait>CB_GAP || !days.length) return;
+      var back=cbKm(t.to,cab.trip.from)<cbKm(last.to,cab.trip.from);
+      ideas.push({cab:cab, t:t, km:km, wait:wait, days:days, back:back, score:Math.min(100,Math.round(85-km*5-Math.max(0,wait)*0.5+(back?10:0)+t.riders.length*4))});
+    });
+  });
+  ideas.sort(function(a,b){ return b.score-a.score; });
+  var usedC={}, usedR={};
+  ideas=ideas.filter(function(x){
+    if(usedC[x.cab.id]||x.t.riders.some(function(r){return usedR[r.key];})) return false;
+    usedC[x.cab.id]=1; x.t.riders.forEach(function(r){usedR[r.key]=1;}); return true;
+  });
+  return {cabs:cabs, ideas:ideas, skipped:g.skipped};
+}
+function cbHtml(){
+  var p=cbPlan(), D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  var card='border:1px solid #CBD5E1;border-radius:12px;padding:14px;margin:10px 0';
+  function line(t){ return '<b>'+cbClock(t.start)+' to about '+cbClock(t.end)+'</b> &nbsp; '+esc(t.fromName)+' \u2192 '+esc(t.toName)+'<br>'+t.riders.map(function(r){ return esc(r.nm)+(r.company?' ('+esc(r.company)+')':''); }).join(', '); }
+  var h='<div class="why info">'+ic('info')+'<div><b>'+p.ideas.length+' next-trip suggestion'+(p.ideas.length===1?'':'s')+'</b> for '+p.cabs.length+' cabs. Times are estimates, not live traffic.'+(p.skipped?' '+p.skipped+' rider trips are left out: missing time or location.':'')+'</div></div>';
+  p.ideas.forEach(function(x){
+    h+='<div style="'+card+'"><b>Cab '+esc(x.cab.id)+'</b> \u00b7 match score '+x.score+'<br><br>Free: '+line(x.cab.next.length?x.cab.next[x.cab.next.length-1]:x.cab.trip)+
+      '<br><br>Next trip: '+line(x.t)+'<br><br>'+x.km.toFixed(1)+' km empty to the pickup \u00b7 '+Math.max(0,Math.round(x.wait))+' min between trips \u00b7 '+x.days.map(function(d){return D[d];}).join(', ')+(x.back?' \u00b7 heads back towards its start':'')+
+      '<br><button class="bt" data-cbadd="'+esc(x.cab.id+'~'+x.t.riders.map(function(r){return r.key;}).join(','))+'">Assign this trip</button></div>';
+  });
+  if(!p.ideas.length) h+='<div class="empty"><b>No match right now</b>A cab needs riders within '+CB_KM+' km of its last drop, within '+CB_GAP+' minutes.</div>';
+  p.cabs.filter(function(c){return c.next.length;}).forEach(function(c){
+    h+='<div style="'+card+'"><b>Assigned: Cab '+esc(c.id)+'</b><br>First: '+line(c.trip)+c.next.map(function(t,i){ return '<br><br>Then: '+line(t); }).join('')+'<br><button class="bt sm" data-cbdel="'+esc(c.id)+'">Remove last assigned trip</button></div>';
+  });
+  return h;
+}
+document.addEventListener('click',function(ev){
+  var el=ev.target.closest&&ev.target.closest('[data-pview],[data-cbadd],[data-cbdel]'); if(!el) return;
+  var d=el.dataset, a=cbLoad();
+  if(d.pview) S.poolView=d.pview;
+  if(d.cbadd){ var p=d.cbadd.split('~'); a.push({cab:p[0],keys:p[1].split(',')}); cbSave(a); }
+  if(d.cbdel){ for(var i=a.length-1;i>=0;i--) if(a[i].cab===d.cbdel){ a.splice(i,1); break; } cbSave(a); }
+  paint();
+});
 function SCRpool(){
   var all=POOLS.map(function(p){ return {p:p,e:evalPool(p)}; });
   var nFull=all.filter(function(x){return x.e.grid.full;}).length;
@@ -4533,6 +4633,10 @@ function SCRpool(){
   if(!shown.length) h+='<div class="empty"><b>Nothing matches</b>Clear the filters to see the rest.</div>';
   shown.forEach(function(x){ h+=poolCard(x.p,x.e); });
 
+  var tabs='<div style="display:flex;gap:8px;margin-bottom:12px"><button class="bt'+(S.poolView!=='collab'?' on':'')+'" data-pview="pools">Pools</button><button class="bt'+(S.poolView==='collab'?' on':'')+'" data-pview="collab">Collaboration</button></div>';
+  var left=window.CP_POOL_LEFT||[];
+  if(left.length) h='<div class="why info"><div><b>'+left.length+' rider trips could not be pooled:</b><br>'+left.slice(0,15).map(function(x){ return esc(x.nm)+' ('+(x.leg==='login'?'morning':'evening')+'): '+esc(x.why); }).join('<br>')+'</div></div>'+h;
+  h=tabs+(S.poolView==='collab'?cbHtml():h);
   return shell(h, head('pool','Pooling',
     'A pool is one leg. Login and logout are matched separately, so a rider can be ready in the morning '+
     'and still waiting in the evening. A pool is full only when every seat is taken on every weekday.'));
@@ -6822,9 +6926,9 @@ function syncLiveLeadsToRegs(){
         home: r['Home'] || 'Hyderabad',
         office: oneArea(r['Office'] || 'Hitech City', r['Office pin']),
         seater: r['Seater'] ? +r['Seater'] : 4,
-        loginAt: fmtSheetTime(r['Login time']) || '8:30 AM',
+        loginAt: fmtSheetTime(r['Login time']) || (r['Logout time'] ? '' : '8:30 AM'),
         loginDays: r['Days'] ? String(r['Days']).split(',').map(function(s){return s.trim();}).filter(Boolean) : ['Mon','Tue','Wed','Thu','Fri'],
-        logoutAt: fmtSheetTime(r['Logout time']) || '6:00 PM',
+        logoutAt: fmtSheetTime(r['Logout time']) || (r['Login time'] ? '' : '6:00 PM'),
         logoutDays: r['Days'] ? String(r['Days']).split(',').map(function(s){return s.trim();}).filter(Boolean) : ['Mon','Tue','Wed','Thu','Fri'],
         reached: +r['Step'] >= 5 ? 'allset' : +r['Step'] >= 4 ? 'price' : +r['Step'] >= 3 ? 'timings' : +r['Step'] >= 2 ? 'office' : 'pickup',
         dropNote: isWait ? 'Location outside service area. Added to waitlist.' : '',
@@ -15992,6 +16096,7 @@ function syncLiveSheetData(){
   }
 
   reconcileLegPools();
+  cpPoolAll();
 }
 
 /* ---------------------------------------------------------------
@@ -16000,6 +16105,43 @@ function syncLiveSheetData(){
    round-trip half of the pool score is entirely about the OTHER leg's pool, so
    without this every rider looks like somebody we owe a second cab to.
    --------------------------------------------------------------- */
+/* Pool every rider leg the sheet's pools do not already hold: morning and evening separately. */
+function cpPoolAll(){
+  var D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], out={pooled:0,left:[]}, queue=[];
+  CUS.forEach(function(c){ ['login','logout'].forEach(function(leg){
+    var l=c.legs&&c.legs[leg]; if(!l||!l.at) return;
+    var on=fdDays((l.days||[]).join(', ')), days=D.filter(function(d,i){ return on[i]; });
+    if(days.length) l.days=days;
+    if(l.pool && pool(l.pool)) return;
+    l.pool=''; queue.push({c:c,leg:leg,l:l,t:minsOf(l.at)});
+  }); });
+  queue.sort(function(a,b){ return a.leg.localeCompare(b.leg)||a.t-b.t||String(a.c.id).localeCompare(String(b.c.id)); });
+  queue.forEach(function(q){
+    var c=q.c, l=q.l, best=null;
+    try{
+      if(!l.days.length) throw new Error('days not readable');
+      if(!inZone(c.home)) throw new Error('home is outside every zone');
+      POOLS.forEach(function(p){
+        if(p.leg!==q.leg||p.state!=='open'||p.seater!==c.seater) return;
+        if(Math.abs(minsOf(p.at)-q.t)>15||offArea(p.venue)!==offArea(c.office)) return;
+        if(p.riders.some(function(r){ var x=cus(r.cus); return !x||road(hav(cusHomeLL(x),cusHomeLL(c)))>LIM.home; })) return;
+        var seat=bestSeat(p,c.id); if(!seat) return;
+        var cp=cloneP(p); cp.riders.push({cus:c.id,seat:seat.seat,stop:c.home,t:p.at});
+        var e=evalPool(cp); if(!e.feasible) return;
+        var sc=e.score+(e.grid.full?40:0);
+        if(!best||sc>best.sc) best={p:p,seat:seat.seat,sc:sc};
+      });
+      if(!best){
+        var n=POOLS.length+1; while(pool('N'+n)) n++;
+        best={seat:1,p:{id:'N'+n,leg:q.leg,seater:c.seater,at:l.at,area:zoneName(c.home),venue:offArea(c.office),dest:offArea(c.office),price:0,made:'just now',riders:[],state:'open'}};
+        POOLS.push(best.p);
+      }
+      best.p.riders.push({cus:c.id,seat:best.seat,stop:c.home,t:best.p.at}); l.pool=best.p.id; out.pooled++;
+    }catch(err){ out.left.push({id:c.id,nm:c.nm,leg:q.leg,why:err.message}); }
+  });
+  window.CP_POOL_LEFT=out.left;
+  return out;
+}
 function reconcileLegPools(){
   CUS.forEach(function(c){
     if(c.legs){ if(c.legs.login) c.legs.login.pool=''; if(c.legs.logout) c.legs.logout.pool=''; }
