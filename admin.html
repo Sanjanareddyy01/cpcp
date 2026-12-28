@@ -9877,6 +9877,11 @@ SCRpool = function(){
      unapproved pools made an optional step look like a debt. The Approve button
      stays on each pool card for when it is actually wanted. */
   h = srvPlanCard() + srvProposedCards() + h;
+  /* Pools / Collaboration switch */
+  var tabs='<div style="display:flex;gap:8px;margin-bottom:12px">'+
+    '<button class="bt'+(S.poolView!=='collab'?' on':'')+'" data-pview="pools">Pools</button>'+
+    '<button class="bt'+(S.poolView==='collab'?' on':'')+'" data-pview="collab">Collaboration</button></div>';
+  h = tabs + (S.poolView==='collab' ? cbHtml() : h);
   return shell(h, head('pool','Pooling Centre',
     'Match riders into the best pools using the scoring system. A pool is one leg — login and logout '+
     'are matched separately — and it is full only when every seat is taken on every weekday.',
