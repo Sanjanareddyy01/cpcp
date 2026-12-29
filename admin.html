@@ -4472,52 +4472,75 @@ function cbGroups(taken){
   return {list:out.map(cbTrip), skipped:skipped};
 }
 function cbPlan(){
-  var taken={}, cabs=[], saved=cbLoad();
+  var taken={}, cabs=[], saved=cbLoad(), inPlan={};
+  function add(id,label,seats,keys,leg){
+    var rs=keys.map(function(cid){ return cbRider(cus(cid),leg); }).filter(Boolean);
+    if(rs.length) cabs.push({id:id,label:label,seats:seats,trip:cbTrip(rs),next:[],pool:label.indexOf('Pool')===0});
+  }
   CABS.forEach(function(c){
     if(String(c.status).toLowerCase()==='dismissed') return;
-    var rs=(c.pay||[]).map(function(x){ taken[x.cus+'|'+c.leg]=1; return cbRider(cus(x.cus),c.leg); }).filter(Boolean);
-    if(rs.length) cabs.push({id:c.id, seats:parseInt(c.seater,10)||4, trip:cbTrip(rs), next:[]});
+    var ids=(c.pay||[]).map(function(x){ taken[x.cus+'|'+c.leg]=1; return x.cus; });
+    add(c.id,'Cab '+c.id,parseInt(c.seater,10)||4,ids,c.leg);
   });
+  /* pools that have no cab yet can be planned too */
+  POOLS.forEach(function(p){
+    var ids=p.riders.map(function(r){ return r.cus; }).filter(function(id){ return !taken[id+'|'+p.leg]; });
+    ids.forEach(function(id){ inPlan[id+'|'+p.leg]=1; });
+    add(p.id,'Pool '+p.id,p.seater,ids,p.leg);
+  });
+  var used={};
   saved.forEach(function(a){
     var cab=cabs.filter(function(x){return x.id===a.cab;})[0]; if(!cab) return;
-    var rs=a.keys.map(function(k){ var p=k.split('|'); return taken[k]?null:cbRider(cus(p[0]),p[1]); }).filter(Boolean);
+    var rs=a.keys.map(function(k){ var p=k.split('|'); return used[k]?null:cbRider(cus(p[0]),p[1]); }).filter(Boolean);
     if(!rs.length) return;
-    a.keys.forEach(function(k){ taken[k]=1; });
+    a.keys.forEach(function(k){ used[k]=1; });
     cab.next.push(cbTrip(rs));
   });
-  var g=cbGroups(taken), ideas=[];
+  function isUsed(t){ return t.riders.some(function(r){ return used[r.key]; }); }
+  cabs=cabs.filter(function(c){ return !(c.pool&&isUsed(c.trip)); });
+  var all={}; Object.keys(taken).concat(Object.keys(inPlan),Object.keys(used)).forEach(function(k){ all[k]=1; });
+  var g=cbGroups(all);
+  var trips=cabs.filter(function(c){ return c.pool&&!c.next.length; }).map(function(c){ return c.trip; }).concat(g.list);
+  var ideas=[], near=[];
   cabs.forEach(function(cab){
     var last=cab.next.length?cab.next[cab.next.length-1]:cab.trip;
-    g.list.forEach(function(t){
-      if(t.riders.length>cab.seats) return;
-      var km=cbKm(last.to,t.from), ready=last.end+cbDrive(km)+5, wait=t.start-last.end;
+    trips.forEach(function(t){
+      if(t===cab.trip||t.riders.length>cab.seats||t.start<=last.start) return;
+      var km=cbKm(last.to,t.from), wait=t.start-last.end, why=[];
       var days=t.days.filter(function(d){ return last.days.indexOf(d)>=0; });
-      if(km>CB_KM || ready>t.start+10 || wait>CB_GAP || !days.length) return;
+      if(km>CB_KM) why.push('next pickup is '+km.toFixed(1)+' km away');
+      if(last.end+cbDrive(km)+5>t.start+10) why.push('cab would arrive too late');
+      if(wait>CB_GAP) why.push('cab would wait '+Math.floor(wait/60)+' h '+Math.round(wait%60)+' min');
+      if(!days.length) why.push('no shared day');
       var back=cbKm(t.to,cab.trip.from)<cbKm(last.to,cab.trip.from);
-      ideas.push({cab:cab, t:t, km:km, wait:wait, days:days, back:back, score:Math.min(100,Math.round(85-km*5-Math.max(0,wait)*0.5+(back?10:0)+t.riders.length*4))});
+      var x={cab:cab,t:t,km:km,wait:wait,days:days,back:back,why:why,score:Math.min(100,Math.round(85-km*5-Math.max(0,wait)*0.5+(back?10:0)+t.riders.length*4))};
+      (why.length?near:ideas).push(x);
     });
   });
   ideas.sort(function(a,b){ return b.score-a.score; });
-  var usedC={}, usedR={};
+  var busy=[];
   ideas=ideas.filter(function(x){
-    if(usedC[x.cab.id]||x.t.riders.some(function(r){return usedR[r.key];})) return false;
-    usedC[x.cab.id]=1; x.t.riders.forEach(function(r){usedR[r.key]=1;}); return true;
+    if(busy.indexOf(x.cab.trip)>=0||busy.indexOf(x.t)>=0) return false;
+    busy.push(x.cab.trip,x.t); return true;
   });
-  return {cabs:cabs, ideas:ideas, skipped:g.skipped};
+  near.sort(function(a,b){ return (a.why.length-b.why.length)||(a.wait+a.km*5)-(b.wait+b.km*5); });
+  return {cabs:cabs, ideas:ideas, near:near.slice(0,5), skipped:g.skipped};
 }
 function cbHtml(){
   var p=cbPlan(), D=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
   var card='border:1px solid #CBD5E1;border-radius:12px;padding:14px;margin:10px 0';
   function line(t){ return '<b>'+cbClock(t.start)+' to about '+cbClock(t.end)+'</b> &nbsp; '+esc(t.fromName)+' \u2192 '+esc(t.toName)+'<br>'+t.riders.map(function(r){ return esc(r.nm)+(r.company?' ('+esc(r.company)+')':''); }).join(', '); }
-  var h='<div class="why info">'+ic('info')+'<div><b>'+p.ideas.length+' next-trip suggestion'+(p.ideas.length===1?'':'s')+'</b> for '+p.cabs.length+' cabs. Times are estimates, not live traffic.'+(p.skipped?' '+p.skipped+' rider trips are left out: missing time or location.':'')+'</div></div>';
+  var h='<div class="why info">'+ic('info')+'<div><b>'+p.ideas.length+' next-trip suggestion'+(p.ideas.length===1?'':'s')+'</b> across '+p.cabs.length+' cabs and pools. Times are estimates, not live traffic.'+(p.skipped?' '+p.skipped+' rider trips are left out: missing time or location.':'')+'</div></div>';
   p.ideas.forEach(function(x){
-    h+='<div style="'+card+'"><b>Cab '+esc(x.cab.id)+'</b> \u00b7 match score '+x.score+'<br><br>Free: '+line(x.cab.next.length?x.cab.next[x.cab.next.length-1]:x.cab.trip)+
+    h+='<div style="'+card+'"><b>'+esc(x.cab.label)+'</b> \u00b7 match score '+x.score+'<br><br>Free: '+line(x.cab.next.length?x.cab.next[x.cab.next.length-1]:x.cab.trip)+
       '<br><br>Next trip: '+line(x.t)+'<br><br>'+x.km.toFixed(1)+' km empty to the pickup \u00b7 '+Math.max(0,Math.round(x.wait))+' min between trips \u00b7 '+x.days.map(function(d){return D[d];}).join(', ')+(x.back?' \u00b7 heads back towards its start':'')+
       '<br><button class="bt" data-cbadd="'+esc(x.cab.id+'~'+x.t.riders.map(function(r){return r.key;}).join(','))+'">Assign this trip</button></div>';
   });
   if(!p.ideas.length) h+='<div class="empty"><b>No match right now</b>A cab needs riders within '+CB_KM+' km of its last drop, within '+CB_GAP+' minutes.</div>';
+  if(!p.ideas.length&&p.near.length) h+='<h3>Closest options (outside the limits)</h3>'+p.near.map(function(x){
+    return '<div style="'+card+'"><b>'+esc(x.cab.label)+'</b><br>First: '+line(x.cab.trip)+'<br><br>Possible next: '+line(x.t)+'<br><br><b>Why not:</b> '+x.why.join(', ')+'</div>'; }).join('');
   p.cabs.filter(function(c){return c.next.length;}).forEach(function(c){
-    h+='<div style="'+card+'"><b>Assigned: Cab '+esc(c.id)+'</b><br>First: '+line(c.trip)+c.next.map(function(t,i){ return '<br><br>Then: '+line(t); }).join('')+'<br><button class="bt sm" data-cbdel="'+esc(c.id)+'">Remove last assigned trip</button></div>';
+    h+='<div style="'+card+'"><b>Assigned: '+esc(c.label)+'</b><br>First: '+line(c.trip)+c.next.map(function(t,i){ return '<br><br>Then: '+line(t); }).join('')+'<br><button class="bt sm" data-cbdel="'+esc(c.id)+'">Remove last assigned trip</button></div>';
   });
   return h;
 }
@@ -6443,23 +6466,35 @@ function mtFunnel(){
   REG.forEach(function(r){ pooled+=r.pooled; sent+=r.sent||0; });
   var paid=0; CABS.forEach(function(c){ paid+=payCount(c,'verified'); });
   var sheetPaid=(LIVE.data&&Array.isArray(LIVE.data.payments))?LIVE.data.payments.filter(function(p){ var v=String(p['Verified']||'').trim().toLowerCase(); return v && v!=='rejected'; }).length:0;
+  var inPool=CUS.filter(function(c){ return c.legs&&['login','logout'].some(function(g){ return c.legs[g]&&c.legs[g].pool; }); }).length;
+  var ids={}; CABS.forEach(function(c){ (c.pay||[]).forEach(function(x){ if(x.st==='verified') ids[x.cus]=1; }); });
+  var refs={}; ((LIVE.data&&LIVE.data.payments)||[]).forEach(function(p){ var v=String(p['Verified']||'').trim().toLowerCase(); if(v&&v!=='rejected') refs[p['Phone']||p['Ref']||JSON.stringify(p)]=1; });
+  var paidOnce=Math.max(Object.keys(ids).length,Object.keys(refs).length);
   var steps=[['Registered',tot,'opened the link and finished the form'],
-             ['Pooled',pooled,'sitting in a pool, full or filling'],
-             ['Paid',paid+sheetPaid,'money arrived and was verified']];
+             ['Pooled',inPool,'sitting in a pool, full or filling'],
+             ['Paid',paidOnce,'money arrived and was verified']];
   var mx=Math.max(steps[0][1],1);
   var h='<div class="card" style="margin-top:14px"><div class="cardp">';
   steps.forEach(function(s,i){
-    var prev=i?Math.max(steps[i-1][1],1):1;
+    var prev=Math.max(steps[0][1],1);
     var drop = i? Math.round((1-s[1]/prev)*100) : 0;
     h+='<div class="fnrow"><div class="fnlb"><b>'+esc(s[0])+'</b><span>'+esc(s[2])+'</span></div>'+
       '<div class="mtr"><i style="width:'+Math.round(s[1]/mx*100)+'%"></i></div>'+
       '<div class="fnv"><b>'+s[1].toLocaleString()+'</b>'+
-      (i?'<span'+(drop>40?' class="bad"':'')+'>\u2212'+drop+'%</span>':'<span>&nbsp;</span>')+'</div></div>';
+      (i?'<span'+(drop>40?' class="bad"':'')+'>'+(100-drop)+'% of registered</span>':'<span>&nbsp;</span>')+'</div></div>';
   });
   h+='</div></div>';
-  h+=deadNote('Where people drop out between seeing the price and leaving',
-    'The link does not record a view, only a submission, so the gap between opening the form and finishing '+
-    'it is genuinely unknown. Adding one event write at the top of the form would answer it.');
+  var t=window.CP_FUNNEL;
+  if(!t||Date.now()-t.at>60000){
+    window.CP_FUNNEL={at:Date.now(),data:t&&t.data};
+    if(LIVE.url) sheetGet('funnelStats',{}).then(function(j){ if(j&&j.ok){ window.CP_FUNNEL.data=j; paint(); } }).catch(function(){});
+  }
+  var d=window.CP_FUNNEL.data;
+  h+='<div class="card" style="margin-top:14px"><div class="cardp"><b>Where people drop out around the price</b>'+
+    (d?[['Opened the link',d.open],['Saw the price',d.price],['Tapped Continue to pay',d.pay]].map(function(s){
+      return '<div class="fnrow"><div class="fnlb"><b>'+s[0]+'</b></div><div class="mtr"><i style="width:'+(d.open?Math.round(s[1]/d.open*100):0)+'%"></i></div><div class="fnv"><b>'+s[1]+'</b></div></div>'; }).join('')+
+      '<p>'+d.left+' saw the price and did not continue to pay.</p>'
+     :'<p>Waiting for tracking data from the sheet.</p>')+'</div></div>';
   return h;
 }
 function mtCabs(){

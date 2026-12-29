@@ -7313,7 +7313,7 @@ var qrcode = function() {
     if(S.build==='loc'){ html=locScreen(S.loc); }
     if(S.build==='acct'){ html=acctHtml(); }
     if(S.build==='fill6'){ html=fill6Html(); }
-    if(S.build==='price'){ html=priceHtml(); }
+    if(S.build==='price'){ html=priceHtml(); cpTrack('price'); }
     if(S.build==='timings'){ html=timingsHtml(); }
     if(S.build==='car9'){ html=seat9Html(); }
     if(S.build==='car10'){ html=seat10Html(); }
@@ -8025,6 +8025,15 @@ function cpOneArea(names,lat,lng){
     return best||n;
   }).join(' / ');
 }
+/* Anonymous step counter for the funnel: a random id, no name or phone. */
+function cpTrack(step){
+  var ep=window.CP_ENDPOINT; if(!ep||!/^https:\/\/script\.google\.com\//.test(ep)) return;
+  var id; try{ id=localStorage.getItem('cp.vid'); if(!id){ id=Math.random().toString(36).slice(2,12); localStorage.setItem('cp.vid',id); } }catch(e){ id=window.CP_VID||(window.CP_VID=Math.random().toString(36).slice(2,12)); }
+  window.CP_SENT=window.CP_SENT||{}; if(window.CP_SENT[step]) return; window.CP_SENT[step]=1;
+  fetch(ep+'?fn=track&step='+step+'&v='+id,{mode:'no-cors',keepalive:true}).catch(function(){});
+}
+window.addEventListener('load',function(){ cpTrack('open'); });
+document.addEventListener('click',function(e){ if(e.target.closest&&e.target.closest('[data-payflow="start"]')) cpTrack('pay'); },true);
 function cpPostLead(d){
   var ep=window.CP_ENDPOINT;
   if(!(ep && /^https:\/\/script\.google\.com\//.test(ep))){
