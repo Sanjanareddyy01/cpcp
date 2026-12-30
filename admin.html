@@ -6665,6 +6665,17 @@ function mtKm(){
     '<div class="why good" style="margin-top:12px">'+ic('ok')+'<div><b>'+tk.toFixed(0)+' km a day across '+
     rows.length+' pools.</b> Added is how much the pooled route costs over the longest single journey in it '+
     '\u2014 the trip that could not have been avoided anyway. Under about 15% is a tight pool.</div></div>';
+  var k=window.CP_KM;
+  if(!k||Date.now()-k.at>60000){
+    k=window.CP_KM={at:Date.now(),list:k&&k.list};
+    if(LIVE.url) sheetGet('driverKm',{}).then(function(j){ if(j&&j.ok){ window.CP_KM.list=j.drivers; paint(); } }).catch(function(){});
+  }
+  var list=k.list||[], sum=list.reduce(function(a,d){ return a+d.total; },0);
+  h='<div class="card" style="margin-top:14px"><div class="cardp"><b>Kilometres driven, from driver GPS</b>'+
+    (list.length?'<table class="t"><thead><tr><th>Driver</th><th>Today</th><th>Total recorded</th></tr></thead><tbody>'+
+      list.map(function(d){ return '<tr><td>'+esc(d.name)+'</td><td class="mono">'+d.today.toFixed(1)+' km</td><td class="mono"><b>'+d.total.toFixed(1)+' km</b></td></tr>'; }).join('')+
+      '<tr><td><b>All drivers</b></td><td></td><td class="mono"><b>'+sum.toFixed(1)+' km</b></td></tr></tbody></table>'
+     :'<p>No GPS distance recorded yet.</p>')+'</div></div>'+h;
   return h;
 }
 function deadNote(ttl,why){
