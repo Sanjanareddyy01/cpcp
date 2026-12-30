@@ -4505,7 +4505,7 @@ function cbPlan(){
   cabs.forEach(function(cab){
     var last=cab.next.length?cab.next[cab.next.length-1]:cab.trip;
     trips.forEach(function(t){
-      if(t===cab.trip||t.riders.length>cab.seats||t.start<=last.start) return;
+      if(t===cab.trip||cab.trip.riders.length<cab.seats||t.riders.length!==cab.seats||t.start<=last.start) return;
       var km=cbKm(last.to,t.from), wait=t.start-last.end, why=[];
       var days=t.days.filter(function(d){ return last.days.indexOf(d)>=0; });
       if(km>CB_KM) why.push('next pickup is '+km.toFixed(1)+' km away');
@@ -6651,7 +6651,8 @@ function mtKm(){
   var h='<div class="card" style="margin-top:14px"><div class="scroll"><table class="t"><thead><tr>'+
     '<th>Pool</th><th>Leg</th><th>Riders</th><th>Route km</th><th>Longest solo trip</th>'+
     '<th>Added</th><th>Time</th></tr></thead><tbody>';
-  var tk=0;
+  var tk=0, total=rows.reduce(function(a,r){ return a+r.km; },0);
+  h='<div class="card" style="margin-top:14px"><div class="cardp"><b style="font-size:24px">'+total.toFixed(1)+' km</b><br>Total route kilometres for one day, across '+rows.length+' of '+POOLS.length+' pools (pools that can run).</div></div>'+h;
   rows.forEach(function(r){ tk+=r.km;
     h+='<tr><td class="mono">'+r.id+'</td>'+
       '<td><span class="tag '+(r.leg==='login'?'blue':'violet')+'">'+LEGS[r.leg].nm+'</span></td>'+
@@ -13690,10 +13691,12 @@ SCRrides = function(){
 var cpBasePool=SCRpool;
 SCRpool=function(){
   var tabs='<div style="display:flex;gap:8px;margin:0 0 12px"><button class="bt'+(S.poolView!=='collab'?' pri':'')+'" data-pview="pools">Pools</button><button class="bt'+(S.poolView==='collab'?' pri':'')+'" data-pview="collab">Collaboration</button></div>';
-  if(S.poolView==='collab') return shell(tabs+cbHtml(), head('pool','Pooling Centre','Give each cab its next trip.'));
+  if(S.poolView==='collab') return shell(tabs+cbHtml(), head('pool','Pooling Centre','Give each full cab its next full trip.'));
   var left=window.CP_POOL_LEFT||[], note='';
   if(left.length) note='<div class="why info"><div><b>'+left.length+' rider trips could not be pooled:</b><br>'+left.slice(0,15).map(function(x){ return esc(x.nm)+' ('+(x.leg==='login'?'morning':'evening')+'): '+esc(x.why); }).join('<br>')+'</div></div>';
-  return tabs+note+cpBasePool();
+  var real=shell;
+  shell=function(body,ph){ return real(tabs+note+body,ph); };
+  try{ return cpBasePool(); } finally{ shell=real; }
 };
 /* The pool that suits this rider best: same direction and cab size, time within 15 minutes, nearby, a free seat. */
 function cpBest(c,leg,t,pools){
@@ -13820,6 +13823,8 @@ function cabBoard(){
 
 /* ============================= THE CUSTOMER PAGE ============================= */
 function cusPage(c){
+  c.tags=c.tags||[];
+  c.ec=c.ec||{nm:'Not given',rel:'-',ph:'-'};
   var tab=S.cTab||'over', rows=histFor(c.id), wks=weeksFor(c.id), op=openNotes(c.id);
   var done=ridesDone(c.id), first=null;
   rows.forEach(function(r){ if(!first||r.date<first) first=r.date; });
